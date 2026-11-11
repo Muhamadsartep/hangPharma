@@ -1,0 +1,13 @@
+export const AVAILABLE_PERMISSIONS = [
+    'ACCESS_PRODUCTS',
+    'ACCESS_ORDERS',
+    'ACCESS_SUPPLIERS',
+    'ACCESS_NOTEBOOK',
+    'ACCESS_PROCUREMENT',
+    'ACCESS_INVOICES',
+    'ACCESS_SPECIAL_ORDERS',
+    'VIEW_REPORTS',
+    'MANAGE_USERS',
+    'DELETE_RECORDS',
+];
+export const isValidPermission = (p) => AVAILABLE_PERMISSIONS.includes(p);
