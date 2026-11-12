@@ -213,11 +213,13 @@ export async function createPurchaseOrder(tx: Tx, actor: Actor, input: CreatePur
   `;
 
   const sequence = await allocatePoSequence(tx);
+  const poNumber = `${PURCHASE_ORDER_SERIES}-${sequence.toString().padStart(6, '0')}`;
 
   const order = await tx.purchaseOrder.create({
     data: {
       series: PURCHASE_ORDER_SERIES,
       sequence,
+      poNumber,
       supplierId: supplier.id,
       supplierName: supplier.name,
       supplierContact: supplier.contactInfo,
