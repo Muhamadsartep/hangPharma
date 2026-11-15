@@ -20,6 +20,7 @@ export const orderSheetSchema = z.object({
   productBarcode: z.string(),
   productItemName: z.string(),
   productTradeName: z.string(),
+  productHasIssue: z.boolean().optional(),
   quantity: z.string(),
   unitPrice: z.string(),
   stockSnapshot: z.string(),

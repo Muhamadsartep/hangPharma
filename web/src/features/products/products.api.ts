@@ -9,6 +9,7 @@ export const productSchema = z.object({
   bonus: z.string().nullable().optional(),
   stock: z.string(),
   version: z.number().int(),
+  hasIssue: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -146,4 +147,11 @@ export function importProductsExcel(file: File, idempotencyKey = newIdempotencyK
   const body = new FormData()
   body.append('file', file)
   return apiJson('/products/import', importSummarySchema, { method: 'POST', body, idempotencyKey })
+}
+
+export function toggleProductIssue(id: string, hasIssue?: boolean): Promise<Product> {
+  return apiJson(`/products/${id}/issue`, productSchema, {
+    method: 'PATCH',
+    body: typeof hasIssue === 'boolean' ? { hasIssue } : undefined,
+  })
 }

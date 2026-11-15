@@ -1,5 +1,5 @@
-import { Loader2, Plus, RotateCw, Search } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { AlertTriangle, Loader2, Plus, RotateCw, Search } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { StockBadge } from '../products/StockBadge'
@@ -15,6 +15,8 @@ interface OrderQuickSearchProps {
   label?: string
   addText?: string
   addAgainText?: string
+  extraAction?: ReactNode
+  onToggleIssue?: (product: Product, e: React.MouseEvent) => void
 }
 
 export function OrderQuickSearch({
@@ -24,6 +26,8 @@ export function OrderQuickSearch({
   label = 'Quick add',
   addText = 'Add',
   addAgainText = 'Add +1',
+  extraAction,
+  onToggleIssue,
 }: OrderQuickSearchProps) {
   const [query, setQuery] = useState('')
   const debounced = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS)
@@ -81,30 +85,33 @@ export function OrderQuickSearch({
       <label htmlFor={listId + '-q'} className="mb-1.5 block text-sm font-semibold text-slate-800">
         {label}
       </label>
-      <div className="relative">
-        <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
-        <input
-          id={listId + '-q'}
-          ref={inputRef}
-          type="search"
-          role="combobox"
-          aria-expanded={hasQuery}
-          aria-controls={listId}
-          aria-activedescendant={activeOptionId}
-          aria-autocomplete="list"
-          placeholder="Search by item name or treatment name..."
-          autoComplete="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          disabled={disabled}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-          className="block h-12 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-[16px] sm:text-base outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-        />
-        {stale && hasQuery && (
-          <Loader2 className="absolute end-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
-        )}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            id={listId + '-q'}
+            ref={inputRef}
+            type="search"
+            role="combobox"
+            aria-expanded={hasQuery}
+            aria-controls={listId}
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
+            placeholder="Search by item name or treatment name..."
+            autoComplete="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            disabled={disabled}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="block h-12 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-[16px] sm:text-base outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+          />
+          {stale && hasQuery && (
+            <Loader2 className="absolute end-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
+          )}
+        </div>
+        {extraAction}
       </div>
 
       {hasQuery && (
@@ -139,11 +146,38 @@ export function OrderQuickSearch({
                     onMouseMove={() => setActiveIndex(() => index)}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-slate-900">{product.itemName}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className={cn('truncate text-sm font-medium', product.hasIssue ? 'text-red-950 font-semibold' : 'text-slate-900')}>
+                          {product.itemName}
+                        </p>
+                        {product.hasIssue && (
+                          <span className="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 shrink-0">
+                            <AlertTriangle className="size-2.5" /> Issue
+                          </span>
+                        )}
+                      </div>
                       <p className="truncate text-xs text-slate-500">
                         {[product.tradeName, product.barcode, product.bonus ? `Bonus: ${product.bonus}` : ''].filter(Boolean).join(' · ')}
                       </p>
                     </div>
+                    {onToggleIssue && (
+                      <button
+                        type="button"
+                        onClick={(e) => onToggleIssue(product, e)}
+                        title={product.hasIssue ? 'Flagged issue (Click to unflag)' : 'Flag product issue'}
+                        aria-label={product.hasIssue ? 'Remove issue flag' : 'Flag product issue'}
+                        className={cn(
+                          'inline-flex items-center justify-center size-8 rounded-lg transition-all shrink-0',
+                          product.hasIssue
+                            ? 'bg-red-100 text-red-600 hover:bg-red-200 border border-red-300'
+                            : 'text-slate-300 hover:text-red-500 hover:bg-red-50 border border-transparent',
+                        )}
+                      >
+                        <AlertTriangle
+                          className={cn('size-3.5', product.hasIssue ? 'fill-red-600 text-red-600' : 'text-slate-300 hover:text-red-500')}
+                        />
+                      </button>
+                    )}
                     <StockBadge stock={product.stock} productId={product.id} />
                     <button
                       type="button"

@@ -32,6 +32,7 @@ const orderSheetSelect = {
       barcode: true,
       itemName: true,
       tradeName: true,
+      hasIssue: true,
     },
   },
   creator: {
@@ -52,6 +53,7 @@ const serializeOrderSheet = (row: RawOrderSheetRow) => ({
   productBarcode: row.product.barcode,
   productItemName: row.product.itemName,
   productTradeName: row.product.tradeName,
+  productHasIssue: row.product.hasIssue,
   quantity: row.quantity.toFixed(2),
   unitPrice: row.unitPrice.toFixed(2),
   stockSnapshot: row.stockSnapshot.toFixed(2),

@@ -79,6 +79,7 @@ model Product {
   bonus     String?   @db.VarChar(64)
   stock     Decimal   @default(0) @db.Decimal(15, 2)
   version   Int       @default(1)
+  hasIssue  Boolean   @default(false) @map("has_issue")
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)

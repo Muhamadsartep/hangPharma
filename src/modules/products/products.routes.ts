@@ -14,10 +14,17 @@ import {
   importProducts,
   listProducts,
   softDeleteProduct,
+  toggleProductIssue,
   updateProduct,
 } from './products.service.js';
 
 export const productsRouter = Router();
+
+const toggleIssueSchema = z
+  .object({
+    hasIssue: z.boolean().optional(),
+  })
+  .optional();
 
 productsRouter.get('/', requireRole(ROLES.ALL), async (req, res) => {
   const query = listProductsQuerySchema.parse(req.query);
@@ -58,6 +65,12 @@ productsRouter.post('/', requireRole(ROLES.MANAGERS), requireIdempotencyKey, asy
     status: 201,
     body: await createProduct(tx, input),
   }));
+});
+
+productsRouter.patch('/:id/issue', requireRole(ROLES.ALL), async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const body = toggleIssueSchema.parse(req.body);
+  res.json(await toggleProductIssue(id, body?.hasIssue));
 });
 
 productsRouter.patch('/:id', requireRole(ROLES.ALL), async (req, res) => {

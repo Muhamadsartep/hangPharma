@@ -182,11 +182,13 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
   - Subtle employee selector dropdown in the header allowing Admin users to view tasks across all staff or filter by a specific employee.
 
 ### 4. Orders Page Components (`OrderSheetsPage.tsx`)
-- **`OrderQuickSearch.tsx`**: Debounced instant search bar allowing barcode scanning or typing product names to append lines with quantity defaults. Housed in a clean white card (`rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm`). Automatically resets the search input string to empty and retains input focus immediately upon adding a product for continuous scanning and entry.
+- **`OrderQuickSearch.tsx`**: Debounced instant search bar allowing barcode scanning or typing product names to append lines with quantity defaults. Housed in a clean white card (`rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm`). Automatically resets the search input string to empty and retains input focus immediately upon adding a product for continuous scanning and entry. Includes the global issue warning button (`AlertTriangle`) adjacent to the search input.
+- **Global Issue/Flag Filter**: Located directly next to the search bar at the top of the Orders page, a prominent `AlertTriangle` button shows a badge count of all flagged items in the current list. Clicking it toggles a filter to display ONLY order lines where `hasIssue === true`.
 - **`ProductSelector.tsx`**: Catalog modal dialog for browsing all products with infinite scroll, keyword search, and live stock indicators.
 - **Draft Order Lines (`lines`)**:
   - Rendered in a clean card (`rounded-2xl border border-slate-200/80 bg-white shadow-sm`) strictly when lines exist, completely omitting instructional dashed boxes when empty to keep the workspace ultra-clean.
   - Displays item name, trade name, barcode, unit price in IQD, `StockBadge` with live stock.
+  - **Issue/Flag Toggle**: In the top right corner of each item card (aligned with the item title), a dedicated warning/flag icon button (`AlertTriangle`) immediately calls `PATCH /api/v1/products/:id/issue` with optimistic state update and error rollback. When `hasIssue === true`, the item card is visually distinct with a red border (`border-l-4 border-l-red-500 bg-red-50/40`), bold title, and red "Flagged" badge.
   - Interactive decimal quantity input with soft styling and validation.
   - **Order Line Notes**: Minimal "Note" icon button (`StickyNote`) next to quantity/delete actions. Clicking toggles an inline text input to attach remarks (e.g. brand preference, dosage, urgency) to that specific order line; attached notes display as subtle tags under the item and persist to backend order sheets upon submission.
   - Delete line button.
@@ -388,6 +390,7 @@ AVAILABLE_PERMISSIONS:
   │     GET    /:id                   (Single product details)
   │     POST   /                      (Create product; Manager only; Idempotency required)
   │     PATCH  /:id                   (Update product / stock; Manager only; Optimistic versioning)
+  │     PATCH  /:id/issue             (Toggle or set product hasIssue boolean status)
   │     DELETE /:id                   (Soft delete product; requires 'DELETE_RECORDS')
   │     POST   /import                (Bulk Excel catalog import with chunked locks)
   ├── /order-sheets

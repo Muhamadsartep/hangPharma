@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ChevronDown,
   Loader2,
   RotateCw,
@@ -28,7 +29,7 @@ import {
 } from '../features/order-sheets/order-sheets.api'
 import { ProductSelector } from '../features/products/ProductSelector'
 import { StockBadge } from '../features/products/StockBadge'
-import { type Product } from '../features/products/products.api'
+import { toggleProductIssue, type Product } from '../features/products/products.api'
 import { useStockStore } from '../features/products/stock.store'
 import { usePaginationLimit } from '../hooks/usePaginationLimit'
 import { ApiError, NetworkError, newIdempotencyKey } from '../lib/api'
@@ -67,6 +68,13 @@ export default function OrderSheetsPage() {
   /** Same draft payload => same Idempotency-Key, so a retry after a lost response cannot double-submit. */
   const [attempt, setAttempt] = useState<{ payload: string; key: string } | null>(null)
   const [historyTick, setHistoryTick] = useState(0)
+
+  const [showOnlyIssues, setShowOnlyIssues] = useState(false)
+  const flaggedCount = useMemo(() => lines.filter((l) => Boolean(l.product.hasIssue)).length, [lines])
+  const displayedLines = useMemo(
+    () => (showOnlyIssues ? lines.filter((l) => Boolean(l.product.hasIssue)) : lines),
+    [lines, showOnlyIssues],
+  )
 
   // Prevent body scroll and mobile viewport shifting when keyboard opens
   useEffect(() => {
@@ -124,6 +132,43 @@ export default function OrderSheetsPage() {
 
   const updateNotes = (productId: string, notes: string) =>
     setLines((prev) => prev.map((l) => (l.product.id === productId ? { ...l, notes } : l)))
+
+  const handleToggleIssue = async (productId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    const target = lines.find((l) => l.product.id === productId)
+    const previousState = Boolean(target?.product.hasIssue)
+    const nextState = !previousState
+
+    // Optimistically update draft lines
+    setLines((prev) =>
+      prev.map((l) =>
+        l.product.id === productId ? { ...l, product: { ...l.product, hasIssue: nextState } } : l,
+      ),
+    )
+
+    try {
+      const updated = await toggleProductIssue(productId, nextState)
+      setLines((prev) =>
+        prev.map((l) =>
+          l.product.id === productId ? { ...l, product: { ...l.product, hasIssue: updated.hasIssue } } : l,
+        ),
+      )
+      toast.success(
+        updated.hasIssue
+          ? `Marked issue on ${target?.product.itemName ?? 'product'}.`
+          : `Cleared issue flag on ${target?.product.itemName ?? 'product'}.`,
+      )
+    } catch (err: unknown) {
+      // Rollback on error
+      setLines((prev) =>
+        prev.map((l) =>
+          l.product.id === productId ? { ...l, product: { ...l.product, hasIssue: previousState } } : l,
+        ),
+      )
+      const msg = err instanceof ApiError ? err.message : 'Failed to update product issue.'
+      toast.error(msg)
+    }
+  }
 
   const removeLine = (productId: string) => {
     setLines((prev) => prev.filter((l) => l.product.id !== productId))
@@ -190,130 +235,221 @@ export default function OrderSheetsPage() {
         />
 
         <div>
-          <OrderQuickSearch addedIds={addedIds} disabled={submitting} onAdd={addProduct} />
+          <OrderQuickSearch
+            addedIds={addedIds}
+            disabled={submitting}
+            onAdd={addProduct}
+            onToggleIssue={(prod) => void handleToggleIssue(prod.id)}
+            extraAction={
+              <button
+                type="button"
+                onClick={() => setShowOnlyIssues((v) => !v)}
+                aria-pressed={showOnlyIssues}
+                title={showOnlyIssues ? 'Showing only flagged items (Click to show all)' : 'Filter by flagged items'}
+                aria-label={`Filter by flagged items (${flaggedCount} flagged)`}
+                className={cn(
+                  'relative inline-flex size-12 shrink-0 items-center justify-center rounded-xl border transition-all shadow-2xs',
+                  showOnlyIssues
+                    ? 'border-red-400 bg-red-50 text-red-600 ring-2 ring-red-500/20 shadow-red-100'
+                    : 'border-slate-200/80 bg-slate-50/70 text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                )}
+              >
+                <AlertTriangle
+                  className={cn('size-5 transition-transform active:scale-95', showOnlyIssues ? 'fill-red-600 text-red-600' : '')}
+                />
+                {flaggedCount > 0 && (
+                  <span className="absolute -top-1.5 -end-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white shadow-xs">
+                    {flaggedCount}
+                  </span>
+                )}
+              </button>
+            }
+          />
         </div>
 
         {lines.length > 0 && (
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-            <ul className="divide-y divide-slate-100">
-              {lines.map((line) => {
-                const invalid = !isValidQuantity(line.quantity)
-                const gone = unavailable.has(line.product.id)
-                const isEditingNote = editingNoteId === line.product.id
-                return (
-                  <li key={line.product.id} className={cn('p-3.5 sm:p-4 transition-colors', gone && 'bg-red-50')}>
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-sm text-slate-900">{line.product.itemName}</p>
-                        {line.product.tradeName && (
-                          <p className="truncate text-xs text-slate-500">{line.product.tradeName}</p>
-                        )}
-                      </div>
+            {showOnlyIssues && displayedLines.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <AlertTriangle className="size-8 text-amber-500 mx-auto" />
+                <p className="text-sm font-semibold text-slate-800">No flagged items in your order</p>
+                <p className="text-xs text-slate-500">
+                  None of the {lines.length} items currently in your draft order have an active issue flag.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowOnlyIssues(false)}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition"
+                >
+                  Show all {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {displayedLines.map((line) => {
+                  const invalid = !isValidQuantity(line.quantity)
+                  const gone = unavailable.has(line.product.id)
+                  const isEditingNote = editingNoteId === line.product.id
+                  const hasIssue = Boolean(line.product.hasIssue)
 
-                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1 sm:pt-0 border-t border-slate-50 sm:border-0">
-                        <div className="flex items-center gap-2">
-                          <div className="relative">
-                            <label className="sr-only" htmlFor={`bonus-${line.product.id}`}>
-                              Bonus for {line.product.itemName}
+                  return (
+                    <li
+                      key={line.product.id}
+                      className={cn(
+                        'p-3.5 sm:p-4 transition-all',
+                        hasIssue
+                          ? 'bg-red-50/40 border-l-4 border-l-red-500'
+                          : 'hover:bg-slate-50/40',
+                        gone && 'bg-red-50',
+                      )}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                        <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <p className={cn('font-semibold text-sm', hasIssue ? 'text-red-950 font-bold' : 'text-slate-900')}>
+                                {line.product.itemName}
+                              </p>
+                              {hasIssue && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 uppercase tracking-wider">
+                                  <AlertTriangle className="size-3" /> Flagged
+                                </span>
+                              )}
+                            </div>
+                            {line.product.tradeName && (
+                              <p className="truncate text-xs text-slate-500">{line.product.tradeName}</p>
+                            )}
+                          </div>
+
+                          {/* Flag / Warning Toggle in top right corner of item card */}
+                          <button
+                            type="button"
+                            onClick={(e) => void handleToggleIssue(line.product.id, e)}
+                            title={hasIssue ? 'Flagged issue (Click to unflag)' : 'Flag product issue'}
+                            aria-label={hasIssue ? 'Remove issue flag' : 'Flag product issue'}
+                            aria-pressed={hasIssue}
+                            className={cn(
+                              'inline-flex items-center justify-center size-8 rounded-lg transition-all shrink-0',
+                              hasIssue
+                                ? 'bg-red-100 text-red-600 hover:bg-red-200 border border-red-300 shadow-2xs'
+                                : 'text-slate-300 hover:text-red-500 hover:bg-red-50 border border-transparent',
+                            )}
+                          >
+                            <AlertTriangle
+                              className={cn(
+                                'size-4 transition-transform active:scale-90',
+                                hasIssue ? 'fill-red-600 text-red-600' : 'text-slate-300 hover:text-red-500',
+                              )}
+                            />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1 sm:pt-0 border-t border-slate-50 sm:border-0">
+                          <div className="flex items-center gap-2">
+                            <div className="relative">
+                              <label className="sr-only" htmlFor={`bonus-${line.product.id}`}>
+                                Bonus for {line.product.itemName}
+                              </label>
+                              <input
+                                id={`bonus-${line.product.id}`}
+                                type="text"
+                                autoComplete="off"
+                                value={line.bonus}
+                                onChange={(e) => updateBonus(line.product.id, e.target.value)}
+                                placeholder="Bonus"
+                                title={`Bonus for ${line.product.itemName}`}
+                                className="h-9 sm:h-10 w-20 sm:w-24 rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 text-center text-[16px] sm:text-sm font-bold text-amber-900 placeholder-amber-400 outline-none transition focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 shadow-2xs"
+                              />
+                            </div>
+                            <StockBadge stock={line.product.stock} productId={line.product.id} />
+                          </div>
+                          <div className="flex items-center gap-1.5 sm:gap-2">
+                            <label className="sr-only" htmlFor={`qty-${line.product.id}`}>
+                              Quantity for {line.product.itemName}
                             </label>
                             <input
-                              id={`bonus-${line.product.id}`}
-                              type="text"
+                              id={`qty-${line.product.id}`}
+                              inputMode="decimal"
                               autoComplete="off"
-                              value={line.bonus}
-                              onChange={(e) => updateBonus(line.product.id, e.target.value)}
-                              placeholder="Bonus"
-                              title={`Bonus for ${line.product.itemName}`}
-                              className="h-9 sm:h-10 w-20 sm:w-24 rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 text-center text-[16px] sm:text-sm font-bold text-amber-900 placeholder-amber-400 outline-none transition focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 shadow-2xs"
+                              value={line.quantity}
+                              onChange={(e) => updateQuantity(line.product.id, e.target.value)}
+                              aria-invalid={invalid || undefined}
+                              className={cn(
+                                'h-9 sm:h-10 w-20 sm:w-24 rounded-xl border bg-slate-50/80 px-2.5 sm:px-3 text-end text-[16px] sm:text-sm font-semibold tabular-nums outline-none transition focus:bg-white focus:ring-2',
+                                invalid
+                                  ? 'border-red-400 focus:ring-red-500/20'
+                                  : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/20',
+                              )}
                             />
+                            <button
+                              type="button"
+                              onClick={() => setEditingNoteId((curr) => (curr === line.product.id ? null : line.product.id))}
+                              aria-label={line.notes ? `Edit note for ${line.product.itemName}` : `Add note for ${line.product.itemName}`}
+                              title={line.notes ? `Note: ${line.notes}` : 'Add note'}
+                              className={cn(
+                                'inline-flex size-9 sm:size-10 items-center justify-center rounded-xl transition shrink-0',
+                                line.notes
+                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 ring-1 ring-emerald-600/20'
+                                  : 'border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                              )}
+                            >
+                              <StickyNote className="size-4" aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeLine(line.product.id)}
+                              aria-label={`Remove ${line.product.itemName}`}
+                              className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition shrink-0"
+                            >
+                              <Trash2 className="size-4" aria-hidden />
+                            </button>
                           </div>
-                          <StockBadge stock={line.product.stock} productId={line.product.id} />
                         </div>
-                        <div className="flex items-center gap-1.5 sm:gap-2">
-                          <label className="sr-only" htmlFor={`qty-${line.product.id}`}>
-                            Quantity for {line.product.itemName}
-                          </label>
+                      </div>
+
+                      {isEditingNote ? (
+                        <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-slate-100">
                           <input
-                            id={`qty-${line.product.id}`}
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={line.quantity}
-                            onChange={(e) => updateQuantity(line.product.id, e.target.value)}
-                            aria-invalid={invalid || undefined}
-                            className={cn(
-                              'h-9 sm:h-10 w-20 sm:w-24 rounded-xl border bg-slate-50/80 px-2.5 sm:px-3 text-end text-[16px] sm:text-sm font-semibold tabular-nums outline-none transition focus:bg-white focus:ring-2',
-                              invalid
-                                ? 'border-red-400 focus:ring-red-500/20'
-                                : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/20',
-                            )}
+                            type="text"
+                            autoFocus
+                            placeholder="Add note..."
+                            value={line.notes ?? ''}
+                            onChange={(e) => updateNotes(line.product.id, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') setEditingNoteId(null)
+                              if (e.key === 'Escape') setEditingNoteId(null)
+                            }}
+                            className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[16px] sm:text-xs text-slate-900 placeholder-slate-400 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
                           />
                           <button
                             type="button"
-                            onClick={() => setEditingNoteId((curr) => (curr === line.product.id ? null : line.product.id))}
-                            aria-label={line.notes ? `Edit note for ${line.product.itemName}` : `Add note for ${line.product.itemName}`}
-                            title={line.notes ? `Note: ${line.notes}` : 'Add note'}
-                            className={cn(
-                              'inline-flex size-9 sm:size-10 items-center justify-center rounded-xl transition shrink-0',
-                              line.notes
-                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 ring-1 ring-emerald-600/20'
-                                : 'border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600',
-                            )}
+                            onClick={() => setEditingNoteId(null)}
+                            className="h-9 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shrink-0"
                           >
-                            <StickyNote className="size-4" aria-hidden />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeLine(line.product.id)}
-                            aria-label={`Remove ${line.product.itemName}`}
-                            className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition shrink-0"
-                          >
-                            <Trash2 className="size-4" aria-hidden />
+                            Done
                           </button>
                         </div>
-                      </div>
-                    </div>
-
-                    {isEditingNote ? (
-                      <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-slate-100">
-                        <input
-                          type="text"
-                          autoFocus
-                          placeholder="Add note..."
-                          value={line.notes ?? ''}
-                          onChange={(e) => updateNotes(line.product.id, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') setEditingNoteId(null)
-                            if (e.key === 'Escape') setEditingNoteId(null)
-                          }}
-                          className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[16px] sm:text-xs text-slate-900 placeholder-slate-400 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setEditingNoteId(null)}
-                          className="h-9 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shrink-0"
+                      ) : line.notes ? (
+                        <div
+                          onClick={() => setEditingNoteId(line.product.id)}
+                          className="mt-1.5 flex items-center gap-1.5 cursor-pointer group"
+                          title="Click to edit note"
                         >
-                          Done
-                        </button>
-                      </div>
-                    ) : line.notes ? (
-                      <div
-                        onClick={() => setEditingNoteId(line.product.id)}
-                        className="mt-1.5 flex items-center gap-1.5 cursor-pointer group"
-                        title="Click to edit note"
-                      >
-                        <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md">Note</span>
-                        <p className="text-xs text-slate-600 italic truncate group-hover:text-slate-900 transition">
-                          {line.notes}
-                        </p>
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
+                          <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md">Note</span>
+                          <p className="text-xs text-slate-600 italic truncate group-hover:text-slate-900 transition">
+                            {line.notes}
+                          </p>
+                        </div>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-slate-200 bg-slate-50/60 p-3.5 sm:p-4">
               <span className="text-sm text-slate-600">
-                {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+                {displayedLines.length} {displayedLines.length === 1 ? 'line' : 'lines'}
+                {showOnlyIssues ? ` (showing only ${displayedLines.length} flagged of ${lines.length} total)` : ''}
                 {atCap ? ' · maximum reached' : ''}
               </span>
               <button

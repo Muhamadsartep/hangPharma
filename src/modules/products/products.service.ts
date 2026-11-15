@@ -15,6 +15,7 @@ const productSelect = {
   bonus: true,
   stock: true,
   version: true,
+  hasIssue: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ProductSelect;
@@ -29,6 +30,7 @@ const serializeProduct = (row: RawProductRow) => ({
   bonus: row.bonus,
   stock: row.stock.toFixed(2),
   version: row.version,
+  hasIssue: row.hasIssue,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -243,4 +245,31 @@ export async function importProducts(tx: Tx, rows: CatalogRow[]): Promise<Import
   }
 
   return { inserted: toInsert.length, updated: toUpdate.length, total: rows.length };
+}
+
+/**
+ * Toggles or updates the hasIssue boolean status for a product.
+ */
+export async function toggleProductIssue(id: string, explicitValue?: boolean) {
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    select: { id: true, hasIssue: true, deletedAt: true },
+  });
+
+  if (!existing || existing.deletedAt !== null) {
+    throw notFound('Product');
+  }
+
+  const newStatus = typeof explicitValue === 'boolean' ? explicitValue : !existing.hasIssue;
+
+  const updated = await prisma.product.update({
+    where: { id },
+    data: {
+      hasIssue: newStatus,
+      updatedAt: new Date(),
+    },
+    select: productSelect,
+  });
+
+  return serializeProduct(updated);
 }
