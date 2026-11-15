@@ -1,13 +1,14 @@
 import { FileSpreadsheet, Filter, Loader2, Pencil, Plus, RotateCw, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
+import { toast } from '../components/toast.store'
 import { MANAGER_ROLES } from '../features/auth/permissions'
 import { useHasRole } from '../features/auth/useHasRole'
 import { ProductFormModal } from '../features/products/ProductFormModal'
 import { ProductImportModal } from '../features/products/ProductImportModal'
 import { StockBadge } from '../features/products/StockBadge'
-import { searchProducts, type Product } from '../features/products/products.api'
+import { searchProducts, updateProduct, type Product } from '../features/products/products.api'
 import { invalidateProductSearchCache } from '../features/products/useProductSearch'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePaginationLimit } from '../hooks/usePaginationLimit'
@@ -105,6 +106,16 @@ export default function ProductsPage() {
 
   const startItem = total === 0 ? 0 : (page - 1) * limit + 1
   const endItem = Math.min(page * limit, total)
+
+  const handleProductBonusUpdated = (updated: Product) => {
+    setSettled((prev) => {
+      if (!prev) return prev
+      return {
+        ...prev,
+        items: prev.items.map((p) => (p.id === updated.id ? updated : p)),
+      }
+    })
+  }
 
   return (
     <>
@@ -310,15 +321,11 @@ export default function ProductsPage() {
                   </div>
 
                   <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs">
-                    <span className="text-[11px] text-slate-500">
-                      {p.bonus ? (
-                        <span className="inline-flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                          Bonus: {p.bonus}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">No bonus</span>
-                      )}
-                    </span>
+                    <InlineBonusEdit
+                      product={p}
+                      onUpdated={handleProductBonusUpdated}
+                      variant="card"
+                    />
                     {isManager && (
                       <button
                         type="button"
@@ -377,13 +384,11 @@ export default function ProductsPage() {
                         <td className="px-4 py-3 text-slate-700">{p.tradeName || '—'}</td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-600">{p.barcode || '—'}</td>
                         <td className="px-4 py-3 text-sm text-slate-700">
-                          {p.bonus ? (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                              {p.bonus}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
+                          <InlineBonusEdit
+                            product={p}
+                            onUpdated={handleProductBonusUpdated}
+                            variant="table"
+                          />
                         </td>
                         <td className="px-4 py-3 text-end whitespace-nowrap">
                           <StockBadge stock={p.stock} productId={p.id} />
@@ -483,5 +488,130 @@ export default function ProductsPage() {
         />
       )}
     </>
+  )
+}
+
+function InlineBonusEdit({
+  product,
+  onUpdated,
+  variant = 'card',
+}: {
+  product: Product
+  onUpdated: (updated: Product) => void
+  variant?: 'card' | 'table'
+}) {
+  const [isEditing, setIsEditing] = useState(false)
+  const [value, setValue] = useState(product.bonus ?? '')
+  const [isSaving, setIsSaving] = useState(false)
+  const isSubmittingRef = useRef(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!isEditing) {
+      setValue(product.bonus ?? '')
+    }
+  }, [product.bonus, isEditing])
+
+  const handleStartEditing = () => {
+    setValue(product.bonus ?? '')
+    setIsEditing(true)
+    isSubmittingRef.current = false
+    setTimeout(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }, 10)
+  }
+
+  const handleSave = async () => {
+    if (isSubmittingRef.current) return
+    isSubmittingRef.current = true
+
+    const trimmed = value.trim()
+    const currentBonus = product.bonus?.trim() ?? ''
+
+    if (trimmed === currentBonus) {
+      setIsEditing(false)
+      isSubmittingRef.current = false
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      const updated = await updateProduct(product.id, {
+        bonus: trimmed || null,
+        version: product.version,
+      })
+      invalidateProductSearchCache()
+      onUpdated(updated)
+      toast.success(
+        trimmed
+          ? `Bonus set to "${trimmed}" for ${product.itemName}`
+          : `Bonus removed for ${product.itemName}`,
+      )
+      setIsEditing(false)
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Failed to update bonus. Please try again.',
+      )
+    } finally {
+      setIsSaving(false)
+      isSubmittingRef.current = false
+    }
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      void handleSave()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      setValue(product.bonus ?? '')
+      setIsEditing(false)
+      isSubmittingRef.current = false
+    }
+  }
+
+  if (isEditing) {
+    return (
+      <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <input
+          ref={inputRef}
+          type="text"
+          value={value}
+          disabled={isSaving}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={() => void handleSave()}
+          onKeyDown={handleKeyDown}
+          placeholder="e.g. 10+1"
+          className="h-6 w-24 sm:w-28 px-1.5 text-xs font-semibold rounded-md border border-emerald-500 bg-white text-slate-900 shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-50"
+        />
+        {isSaving && <Loader2 className="size-3 animate-spin text-emerald-600 shrink-0" />}
+      </div>
+    )
+  }
+
+  if (product.bonus) {
+    return (
+      <button
+        type="button"
+        onClick={handleStartEditing}
+        title="Click to edit bonus"
+        className="inline-flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 hover:text-emerald-800 px-2 py-0.5 rounded-md transition cursor-pointer border border-emerald-200/50 group text-start select-none"
+      >
+        <span>{variant === 'card' ? `Bonus: ${product.bonus}` : product.bonus}</span>
+        <Pencil className="size-2.5 text-emerald-400 group-hover:text-emerald-700 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+      </button>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleStartEditing}
+      title="Click to set bonus"
+      className="text-slate-400 hover:text-emerald-600 hover:underline transition cursor-pointer text-[11px] sm:text-xs select-none"
+    >
+      {variant === 'card' ? 'No bonus' : '—'}
+    </button>
   )
 }

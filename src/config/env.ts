@@ -13,6 +13,8 @@ const envSchema = z.object({
   /** Exact browser origin of the PWA, e.g. https://app.hangpharma.iq */
   APP_ORIGIN: z.url().transform((u) => new URL(u).origin),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  /** Custom filesystem directory for database backups; falls back to ./backups */
+  BACKUP_DIR_PATH: z.string().trim().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

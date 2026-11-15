@@ -1,6 +1,4 @@
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { toast } from '../components/toast.store'
 import { usePermissions } from '../features/auth/usePermissions'
 import {
@@ -30,65 +29,34 @@ import {
 import { ApiError, NetworkError } from '../lib/api'
 import { cn } from '../lib/cn'
 
-interface ColumnConfig {
-  status: SpecialOrderStatus
+interface StatusMeta {
   label: string
-  subtext: string
-  badgeClass: string
-  borderClass: string
-  headerBg: string
-  nextStatus?: SpecialOrderStatus
-  nextLabel?: string
-  prevStatus?: SpecialOrderStatus
-  prevLabel?: string
+  badge: string
+  dot: string
 }
 
-const COLUMNS: ColumnConfig[] = [
-  {
-    status: 'PENDING',
+const STATUS_CONFIG: Record<SpecialOrderStatus, StatusMeta> = {
+  PENDING: {
     label: 'Pending',
-    subtext: 'Needs leads or research',
-    badgeClass: 'bg-amber-100 text-amber-800',
-    borderClass: 'border-amber-200/80',
-    headerBg: 'bg-amber-50/80',
-    nextStatus: 'SOURCING',
-    nextLabel: 'Start Sourcing',
+    badge: 'bg-amber-50 text-amber-800 border-amber-200/80',
+    dot: 'bg-amber-500',
   },
-  {
-    status: 'SOURCING',
+  SOURCING: {
     label: 'Sourcing',
-    subtext: 'Contacting suppliers',
-    badgeClass: 'bg-sky-100 text-sky-800',
-    borderClass: 'border-sky-200/80',
-    headerBg: 'bg-sky-50/80',
-    nextStatus: 'ORDERED',
-    nextLabel: 'Mark Ordered',
-    prevStatus: 'PENDING',
-    prevLabel: 'Back to Pending',
+    badge: 'bg-sky-50 text-sky-800 border-sky-200/80',
+    dot: 'bg-sky-500',
   },
-  {
-    status: 'ORDERED',
+  ORDERED: {
     label: 'Ordered',
-    subtext: 'Awaiting delivery',
-    badgeClass: 'bg-indigo-100 text-indigo-800',
-    borderClass: 'border-indigo-200/80',
-    headerBg: 'bg-indigo-50/80',
-    nextStatus: 'RESOLVED',
-    nextLabel: 'Mark Resolved',
-    prevStatus: 'SOURCING',
-    prevLabel: 'Back to Sourcing',
+    badge: 'bg-indigo-50 text-indigo-800 border-indigo-200/80',
+    dot: 'bg-indigo-500',
   },
-  {
-    status: 'RESOLVED',
+  RESOLVED: {
     label: 'Resolved',
-    subtext: 'Acquired / Fulfilled',
-    badgeClass: 'bg-emerald-100 text-emerald-800',
-    borderClass: 'border-emerald-200/80',
-    headerBg: 'bg-emerald-50/80',
-    prevStatus: 'SOURCING',
-    prevLabel: 'Reopen',
+    badge: 'bg-emerald-50 text-emerald-800 border-emerald-200/80',
+    dot: 'bg-emerald-500',
   },
-]
+}
 
 const formatWhen = (iso: string): string => {
   const date = new Date(iso)
@@ -121,13 +89,8 @@ export default function SpecialOrdersPage() {
   const [editNotesValue, setEditNotesValue] = useState('')
   const [savingNotes, setSavingNotes] = useState(false)
 
-  // Mobile Accordion open state (default: Pending & Sourcing open)
-  const [mobileExpanded, setMobileExpanded] = useState<Record<SpecialOrderStatus, boolean>>({
-    PENDING: true,
-    SOURCING: true,
-    ORDERED: false,
-    RESOLVED: false,
-  })
+  // Delete Confirm Modal State
+  const [itemToDelete, setItemToDelete] = useState<SpecialOrder | null>(null)
 
   // Load items
   useEffect(() => {
@@ -170,22 +133,6 @@ export default function SpecialOrdersPage() {
     )
   }, [items, searchQuery])
 
-  // Group items by status
-  const groupedByStatus = useMemo(() => {
-    const map: Record<SpecialOrderStatus, SpecialOrder[]> = {
-      PENDING: [],
-      SOURCING: [],
-      ORDERED: [],
-      RESOLVED: [],
-    }
-    for (const item of filteredItems) {
-      if (map[item.status]) {
-        map[item.status].push(item)
-      }
-    }
-    return map
-  }, [filteredItems])
-
   // Quick Add Item
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -218,7 +165,7 @@ export default function SpecialOrdersPage() {
     try {
       const updated = await updateSpecialOrderStatus(item.id, nextStatus)
       setItems((prev) => prev.map((it) => (it.id === item.id ? updated : it)))
-      toast.success(`Moved "${item.itemName}" to ${nextStatus.toLowerCase()}.`)
+      toast.success(`Updated "${item.itemName}" to ${STATUS_CONFIG[nextStatus].label}.`)
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to update status.'
       toast.error(msg)
@@ -227,10 +174,15 @@ export default function SpecialOrdersPage() {
     }
   }
 
+  // Toggle Resolved shortcut
+  const handleToggleResolved = async (item: SpecialOrder) => {
+    const nextStatus: SpecialOrderStatus = item.status === 'RESOLVED' ? 'PENDING' : 'RESOLVED'
+    await handleStatusChange(item, nextStatus)
+  }
+
   // Delete Item
   const handleDelete = async (item: SpecialOrder) => {
     if (busyItemId) return
-    if (!window.confirm(`Remove "${item.itemName}" from tracking?`)) return
 
     setBusyItemId(item.id)
     try {
@@ -242,6 +194,7 @@ export default function SpecialOrdersPage() {
       toast.error(msg)
     } finally {
       setBusyItemId(null)
+      setItemToDelete(null)
     }
   }
 
@@ -264,10 +217,6 @@ export default function SpecialOrdersPage() {
     }
   }
 
-  const toggleMobileExpanded = (status: SpecialOrderStatus) => {
-    setMobileExpanded((prev) => ({ ...prev, [status]: !prev[status] }))
-  }
-
   return (
     <>
       <PageHeader
@@ -285,7 +234,7 @@ export default function SpecialOrdersPage() {
         }
       />
 
-      {/* Quick Add Bar & Search Bar */}
+      {/* Quick Add Bar & Search Bar (Kept intact) */}
       <div className="mb-5 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm space-y-3">
         <form onSubmit={handleQuickAdd} className="space-y-2.5">
           <div className="flex flex-col sm:flex-row gap-2">
@@ -297,7 +246,7 @@ export default function SpecialOrdersPage() {
                 placeholder="Enter hard-to-find item or medicine name..."
                 required
                 disabled={submittingAdd}
-                className="w-full h-10 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3.5 text-sm outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full h-10 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3.5 text-[16px] sm:text-sm outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -337,13 +286,13 @@ export default function SpecialOrdersPage() {
                 placeholder="Sourcing hints, supplier leads, pharmacy contacts, or urgency notes..."
                 rows={2}
                 disabled={submittingAdd}
-                className="w-full rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 text-[16px] sm:text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
           )}
         </form>
 
-        {/* Global Keyword Filter */}
+        {/* Keyword Filter */}
         <div className="relative pt-1 border-t border-slate-100">
           <Search className="pointer-events-none absolute start-3 top-3.5 size-3.5 text-slate-400" aria-hidden />
           <input
@@ -351,12 +300,22 @@ export default function SpecialOrdersPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter tracker by medicine or notes..."
-            className="w-full h-8 rounded-lg bg-slate-50/80 ps-8 pe-3 text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-1 focus:ring-emerald-500"
+            className="w-full h-9 rounded-lg bg-slate-50/80 ps-8 pe-8 text-[16px] sm:text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-1 focus:ring-emerald-500"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute end-2.5 top-3 p-1 text-slate-400 hover:text-slate-600 rounded"
+              aria-label="Clear filter"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Content Area */}
+      {/* Main Content: Single Simple Vertical List */}
       {loading ? (
         <div className="flex flex-col items-center justify-center py-16 text-slate-500">
           <Loader2 className="size-8 animate-spin text-emerald-600" aria-hidden />
@@ -373,135 +332,195 @@ export default function SpecialOrdersPage() {
             <RotateCw className="size-3.5" aria-hidden /> Retry
           </button>
         </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center space-y-2">
+          <p className="text-sm font-semibold text-slate-700">
+            {searchQuery ? `No items match "${searchQuery}"` : 'No rare items tracked yet'}
+          </p>
+          <p className="text-xs text-slate-400">
+            {searchQuery
+              ? 'Try another search term or clear the filter.'
+              : 'Add hard-to-find medicines or rare items in the form above to track sourcing.'}
+          </p>
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
+            >
+              Clear filter
+            </button>
+          )}
+        </div>
       ) : (
-        <>
-          {/* ======================================================== */}
-          {/* DESKTOP KANBAN BOARD (Columns for Pending, Sourcing, Ordered, Resolved) */}
-          {/* ======================================================== */}
-          <div className="hidden lg:grid grid-cols-4 gap-4 items-start pb-8">
-            {COLUMNS.map((col) => {
-              const colItems = groupedByStatus[col.status]
+        <div className="space-y-2.5 pb-8">
+          <div className="flex items-center justify-between px-1 text-xs text-slate-500 font-medium">
+            <span>
+              {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'} tracked
+            </span>
+          </div>
+
+          <ul className="space-y-2">
+            {filteredItems.map((item) => {
+              const statusCfg = STATUS_CONFIG[item.status]
+              const isResolved = item.status === 'RESOLVED'
+              const isBusy = busyItemId === item.id
+
               return (
-                <div
-                  key={col.status}
+                <li
+                  key={item.id}
                   className={cn(
-                    'rounded-2xl border bg-slate-50/70 p-3 flex flex-col min-h-[500px]',
-                    col.borderClass,
+                    'group rounded-2xl border bg-white p-3.5 sm:p-4 shadow-sm transition hover:shadow-xs',
+                    isResolved ? 'border-slate-200/60 bg-slate-50/40' : 'border-slate-200/90',
                   )}
                 >
-                  {/* Column Header */}
-                  <div className={cn('rounded-xl p-2.5 mb-3 flex items-center justify-between', col.headerBg)}>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-slate-900">{col.label}</span>
-                        <span className={cn('text-xs font-bold px-2 py-0.5 rounded-full', col.badgeClass)}>
-                          {colItems.length}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    {/* Item Details */}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            'text-sm sm:text-base font-bold text-slate-900 leading-snug break-words',
+                            isResolved && 'line-through text-slate-500',
+                          )}
+                        >
+                          {item.itemName}
                         </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{col.subtext}</p>
-                    </div>
-                  </div>
 
-                  {/* Column Card Stack */}
-                  <div className="flex-1 space-y-2.5 overflow-y-auto">
-                    {colItems.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 bg-white/50 p-6 text-center text-xs text-slate-400">
-                        No {col.label.toLowerCase()} items
-                      </div>
-                    ) : (
-                      colItems.map((item) => (
-                        <ItemCard
-                          key={item.id}
-                          item={item}
-                          col={col}
-                          busy={busyItemId === item.id}
-                          canDelete={canDelete}
-                          onStatusChange={handleStatusChange}
-                          onDelete={handleDelete}
-                          onEditNotes={(it) => {
-                            setEditingItem(it)
-                            setEditNotesValue(it.notes ?? '')
-                          }}
-                        />
-                      ))
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* ======================================================== */}
-          {/* MOBILE EXPANDABLE SECTIONS (Stacked Accordions) */}
-          {/* ======================================================== */}
-          <div className="lg:hidden space-y-3 pb-8">
-            {COLUMNS.map((col) => {
-              const colItems = groupedByStatus[col.status]
-              const isExpanded = mobileExpanded[col.status]
-
-              return (
-                <div
-                  key={col.status}
-                  className={cn(
-                    'overflow-hidden rounded-2xl border bg-white shadow-2xs transition-all',
-                    col.borderClass,
-                  )}
-                >
-                  {/* Section Accordion Header */}
-                  <button
-                    type="button"
-                    onClick={() => toggleMobileExpanded(col.status)}
-                    className={cn(
-                      'w-full flex items-center justify-between p-3.5 text-start transition',
-                      col.headerBg,
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-bold text-sm text-slate-900">{col.label}</span>
-                      <span className={cn('text-xs font-bold px-2.5 py-0.5 rounded-full', col.badgeClass)}>
-                        {colItems.length}
-                      </span>
-                    </div>
-                    <ChevronDown
-                      className={cn(
-                        'size-4 text-slate-400 transition-transform duration-200',
-                        isExpanded && 'rotate-180',
-                      )}
-                      aria-hidden
-                    />
-                  </button>
-
-                  {/* Section Content */}
-                  {isExpanded && (
-                    <div className="p-3 bg-slate-50/50 space-y-2.5 border-t border-slate-100">
-                      {colItems.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-slate-200 bg-white p-5 text-center text-xs text-slate-400">
-                          No {col.label.toLowerCase()} items
+                        {/* Interactive Status Badge Pill */}
+                        <div className="relative inline-flex items-center" title="Click to change status">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold transition shadow-2xs',
+                              statusCfg.badge,
+                            )}
+                          >
+                            <span className={cn('size-1.5 rounded-full', statusCfg.dot)} />
+                            {statusCfg.label}
+                            <ChevronDown className="size-3 opacity-60" aria-hidden />
+                          </span>
+                          <select
+                            value={item.status}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              void handleStatusChange(item, e.target.value as SpecialOrderStatus)
+                            }
+                            aria-label={`Change status for ${item.itemName}`}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          >
+                            <option value="PENDING">Pending</option>
+                            <option value="SOURCING">Sourcing</option>
+                            <option value="ORDERED">Ordered</option>
+                            <option value="RESOLVED">Resolved</option>
+                          </select>
                         </div>
+                      </div>
+
+                      {/* Sourcing hints / notes */}
+                      {item.notes ? (
+                        <p
+                          onClick={() => {
+                            setEditingItem(item)
+                            setEditNotesValue(item.notes ?? '')
+                          }}
+                          title="Click to edit notes"
+                          className="text-xs text-slate-600 leading-relaxed whitespace-pre-line cursor-pointer hover:text-slate-900 transition"
+                        >
+                          {item.notes}
+                        </p>
                       ) : (
-                        colItems.map((item) => (
-                          <ItemCard
-                            key={item.id}
-                            item={item}
-                            col={col}
-                            busy={busyItemId === item.id}
-                            canDelete={canDelete}
-                            onStatusChange={handleStatusChange}
-                            onDelete={handleDelete}
-                            onEditNotes={(it) => {
-                              setEditingItem(it)
-                              setEditNotesValue(it.notes ?? '')
-                            }}
-                          />
-                        ))
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItem(item)
+                            setEditNotesValue('')
+                          }}
+                          className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600 italic transition"
+                        >
+                          <Plus className="size-3" /> Add hints or supplier contacts...
+                        </button>
+                      )}
+
+                      {/* Timestamps & Creator */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="size-3" />
+                          {formatWhen(item.updatedAt)}
+                        </span>
+                        {item.createdBy && (
+                          <>
+                            <span>·</span>
+                            <span>{item.createdBy.email.split('@')[0]}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center border-t sm:border-0 pt-2 sm:pt-0 border-slate-100">
+                      {/* Quick Mark Resolved / Reopen Button */}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleToggleResolved(item)}
+                        title={isResolved ? 'Reopen as Pending' : 'Mark as Resolved'}
+                        aria-label={isResolved ? 'Reopen as Pending' : 'Mark as Resolved'}
+                        className={cn(
+                          'inline-flex items-center gap-1 h-8 px-2.5 rounded-xl text-xs font-semibold transition shadow-2xs',
+                          isResolved
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                            : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200',
+                        )}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : isResolved ? (
+                          <>
+                            <CheckCircle2 className="size-3.5 text-emerald-600" />
+                            <span>Resolved</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="size-3.5 text-slate-500" />
+                            <span>Resolve</span>
+                          </>
+                        )}
+                      </button>
+
+                      {/* Edit Notes */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingItem(item)
+                          setEditNotesValue(item.notes ?? '')
+                        }}
+                        title="Edit hints"
+                        aria-label="Edit hints"
+                        className="inline-flex size-8 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+
+                      {/* Delete item */}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setItemToDelete(item)}
+                          title="Delete item"
+                          aria-label={`Delete ${item.itemName}`}
+                          className="inline-flex size-8 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
                       )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                </li>
               )
             })}
-          </div>
-        </>
+          </ul>
+        </div>
       )}
 
       {/* Edit Notes Modal */}
@@ -514,7 +533,7 @@ export default function SpecialOrdersPage() {
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Sourcing Notes</h3>
+                <h3 className="text-sm font-semibold text-slate-900">Sourcing Hints & Notes</h3>
                 <p className="text-xs text-slate-500 mt-0.5 truncate max-w-xs">{editingItem.itemName}</p>
               </div>
               <button
@@ -537,7 +556,7 @@ export default function SpecialOrdersPage() {
                 onChange={(e) => setEditNotesValue(e.target.value)}
                 placeholder="Where to look, supplier leads, pharmacy phone numbers, or urgency..."
                 rows={4}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[16px] sm:text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
 
@@ -562,130 +581,28 @@ export default function SpecialOrdersPage() {
           </div>
         </div>
       )}
-    </>
-  )
-}
 
-function ItemCard({
-  item,
-  col,
-  busy,
-  canDelete = false,
-  onStatusChange,
-  onDelete,
-  onEditNotes,
-}: {
-  item: SpecialOrder
-  col: ColumnConfig
-  busy: boolean
-  canDelete?: boolean
-  onStatusChange: (item: SpecialOrder, status: SpecialOrderStatus) => void
-  onDelete: (item: SpecialOrder) => void
-  onEditNotes: (item: SpecialOrder) => void
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs space-y-2.5 transition hover:shadow-xs">
-      {/* Top Title & Delete */}
-      <div className="flex items-start justify-between gap-2">
-        <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words flex-1">
-          {item.itemName}
-        </h4>
-        {canDelete && (
-          <button
-            type="button"
-            onClick={() => onDelete(item)}
-            disabled={busy}
-            title="Remove item"
-            aria-label={`Remove ${item.itemName}`}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-300 hover:text-red-600 hover:bg-red-50 transition"
-          >
-            <Trash2 className="size-3.5" aria-hidden />
-          </button>
-        )}
-      </div>
-
-      {/* Sourcing Notes Box */}
-      <div
-        onClick={() => onEditNotes(item)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            onEditNotes(item)
+      {/* Delete Item Confirmation Modal */}
+      <ConfirmModal
+        open={Boolean(itemToDelete)}
+        title="Remove Tracked Item?"
+        description={
+          itemToDelete ? (
+            <>
+              Are you sure you want to remove <span className="font-semibold text-slate-900">{itemToDelete.itemName}</span> from rare item tracking? This action cannot be undone.
+            </>
+          ) : undefined
+        }
+        confirmText="Remove Item"
+        variant="danger"
+        busy={Boolean(itemToDelete && busyItemId === itemToDelete.id)}
+        onClose={() => setItemToDelete(null)}
+        onConfirm={async () => {
+          if (itemToDelete) {
+            await handleDelete(itemToDelete)
           }
         }}
-        title="Click to edit notes"
-        className="group relative cursor-pointer rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 text-xs text-slate-600 hover:bg-slate-100/70 transition"
-      >
-        {item.notes ? (
-          <p className="whitespace-pre-line leading-relaxed text-slate-700">{item.notes}</p>
-        ) : (
-          <span className="italic text-slate-400 flex items-center gap-1">
-            <Plus className="size-3" aria-hidden /> Add sourcing hints / leads...
-          </span>
-        )}
-        <span className="absolute end-2 top-2 opacity-0 group-hover:opacity-100 transition text-slate-400">
-          <Pencil className="size-3" aria-hidden />
-        </span>
-      </div>
-
-      {/* Card Metadata */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
-        <div className="flex items-center gap-1">
-          <Clock className="size-3" aria-hidden />
-          <span>{formatWhen(item.updatedAt)}</span>
-        </div>
-        {item.createdBy && (
-          <span className="truncate max-w-[120px]" title={item.createdBy.email}>
-            {item.createdBy.email.split('@')[0]}
-          </span>
-        )}
-      </div>
-
-      {/* Action Buttons: Next / Previous Status Transitions */}
-      <div className="pt-1 flex items-center gap-1.5">
-        {col.prevStatus && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onStatusChange(item, col.prevStatus!)}
-            title={col.prevLabel}
-            aria-label={col.prevLabel}
-            className="inline-flex size-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition disabled:opacity-50"
-          >
-            <ArrowLeft className="size-3" aria-hidden />
-          </button>
-        )}
-
-        {col.nextStatus ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onStatusChange(item, col.nextStatus!)}
-            className="flex-1 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700 active:scale-95 disabled:opacity-50 transition shadow-2xs"
-          >
-            {busy ? (
-              <Loader2 className="size-3 animate-spin" aria-hidden />
-            ) : col.nextStatus === 'RESOLVED' ? (
-              <CheckCircle2 className="size-3.5" aria-hidden />
-            ) : (
-              <ArrowRight className="size-3.5" aria-hidden />
-            )}
-            <span>{col.nextLabel}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onStatusChange(item, 'SOURCING')}
-            className="flex-1 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition shadow-2xs"
-          >
-            <RotateCw className="size-3" aria-hidden />
-            <span>Reopen</span>
-          </button>
-        )}
-      </div>
-    </div>
+      />
+    </>
   )
 }

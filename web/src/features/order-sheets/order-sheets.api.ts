@@ -82,6 +82,7 @@ export interface OrderSheetDraftItem {
   productId: string
   quantity: string
   notes?: string
+  bonus?: string
 }
 
 export type BatchSubmitResult =

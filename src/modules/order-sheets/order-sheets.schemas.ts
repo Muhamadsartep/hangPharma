@@ -9,6 +9,7 @@ export const createOrderSheetSchema = z.strictObject({
   productId: z.uuid(),
   quantity: positiveDecimal15Schema,
   notes: notes.optional(),
+  bonus: z.string().trim().max(64).optional(),
 });
 
 export const MAX_BATCH_ITEMS = 200;

@@ -3,6 +3,7 @@ import { Loader2, Pencil, RotateCw, Search, Shield, UserMinus, UserPlus } from '
 import { useEffect, useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { Modal } from '../components/Modal'
 import { PageHeader } from '../components/PageHeader'
 import { TextField } from '../components/TextField'
@@ -50,6 +51,8 @@ export default function UsersPage() {
   const [managingPermissions, setManagingPermissions] = useState<StaffUser | null>(null)
   const [removing, setRemoving] = useState<StaffUser | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [deactivateError, setDeactivateError] = useState<string | null>(null)
+  const [deactivatingUser, setDeactivatingUser] = useState(false)
 
   const current = settled?.key === requestKey ? settled : null
   const items = current?.items ?? settled?.items ?? []
@@ -333,18 +336,51 @@ export default function UsersPage() {
         )}
       </Modal>
 
-      <Modal open={removing !== null} title="Deactivate user" onClose={() => setRemoving(null)}>
-        {removing && (
-          <DeactivateConfirm
-            user={removing}
-            onCancel={() => setRemoving(null)}
-            onDone={() => {
-              setRemoving(null)
-              reload(`${removing.email} was deactivated and signed out.`)
-            }}
-          />
-        )}
-      </Modal>
+      <ConfirmModal
+        open={removing !== null}
+        title="Deactivate Staff Account?"
+        description={
+          removing ? (
+            <div className="space-y-2">
+              <p>
+                Deactivate <span className="font-semibold text-slate-900">{removing.email}</span>? They will be signed out immediately. Their previous orders and requests will remain in system history.
+              </p>
+              {deactivateError && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                  {deactivateError}
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
+        confirmText="Deactivate User"
+        variant="danger"
+        busy={deactivatingUser}
+        onClose={() => {
+          setDeactivateError(null)
+          setDeactivatingUser(false)
+          setRemoving(null)
+        }}
+        onConfirm={async () => {
+          if (!removing) return
+          setDeactivatingUser(true)
+          setDeactivateError(null)
+          try {
+            await deleteUser(removing.id, removing.version)
+            const email = removing.email
+            setDeactivatingUser(false)
+            setRemoving(null)
+            reload(`${email} was deactivated and signed out.`)
+          } catch (err) {
+            setDeactivateError(
+              err instanceof ApiError && err.code === 'LAST_ADMIN'
+                ? 'This is the last active Admin and cannot be deactivated.'
+                : errorText(err, 'Could not deactivate the user.'),
+            )
+            setDeactivatingUser(false)
+          }
+        }}
+      />
 
       <UserPermissionsModal
         user={managingPermissions}
@@ -562,58 +598,5 @@ function UserForm({
         </button>
       </div>
     </form>
-  )
-}
-
-function DeactivateConfirm({ user, onCancel, onDone }: { user: StaffUser; onCancel: () => void; onDone: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const confirm = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await deleteUser(user.id, user.version)
-      onDone()
-    } catch (err) {
-      setError(
-        err instanceof ApiError && err.code === 'LAST_ADMIN'
-          ? 'This is the last active Admin and cannot be deactivated.'
-          : errorText(err, 'Could not deactivate the user.'),
-      )
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-4 px-4 py-4">
-      <p className="text-sm text-slate-700">
-        Deactivate <span className="font-semibold">{user.email}</span>? They are signed out immediately. Their orders and
-        requests stay in the history.
-      </p>
-      {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="h-11 flex-1 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void confirm()}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-        >
-          {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
-          Deactivate
-        </button>
-      </div>
-    </div>
   )
 }

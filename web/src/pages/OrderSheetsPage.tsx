@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
 import { toast } from '../components/toast.store'
@@ -39,6 +40,7 @@ const MAX_LINES = 200
 interface DraftLine {
   product: Product
   quantity: string
+  bonus: string
   notes?: string
 }
 
@@ -65,6 +67,23 @@ export default function OrderSheetsPage() {
   /** Same draft payload => same Idempotency-Key, so a retry after a lost response cannot double-submit. */
   const [attempt, setAttempt] = useState<{ payload: string; key: string } | null>(null)
   const [historyTick, setHistoryTick] = useState(0)
+
+  // Prevent body scroll and mobile viewport shifting when keyboard opens
+  useEffect(() => {
+    const originalOverflow = document.body.style.overflow
+    const originalOverscroll = document.body.style.overscrollBehavior
+    const originalHeight = document.body.style.height
+
+    document.body.style.overflow = 'hidden'
+    document.body.style.overscrollBehavior = 'none'
+    document.body.style.height = '100dvh'
+
+    return () => {
+      document.body.style.overflow = originalOverflow
+      document.body.style.overscrollBehavior = originalOverscroll
+      document.body.style.height = originalHeight
+    }
+  }, [])
 
   const addedIds = useMemo(() => new Set(lines.map((l) => l.product.id)), [lines])
   const allValid = lines.length > 0 && lines.every((l) => isValidQuantity(l.quantity))
@@ -93,12 +112,15 @@ export default function OrderSheetsPage() {
         )
       }
       if (prev.length >= MAX_LINES) return prev
-      return [...prev, { product, quantity: '1' }]
+      return [...prev, { product, quantity: '1', bonus: product.bonus || '' }]
     })
   }
 
   const updateQuantity = (productId: string, quantity: string) =>
     setLines((prev) => prev.map((l) => (l.product.id === productId ? { ...l, quantity } : l)))
+
+  const updateBonus = (productId: string, bonus: string) =>
+    setLines((prev) => prev.map((l) => (l.product.id === productId ? { ...l, bonus } : l)))
 
   const updateNotes = (productId: string, notes: string) =>
     setLines((prev) => prev.map((l) => (l.product.id === productId ? { ...l, notes } : l)))
@@ -113,6 +135,7 @@ export default function OrderSheetsPage() {
     const items = lines.map((l) => ({
       productId: l.product.id,
       quantity: l.quantity.trim(),
+      ...(l.bonus?.trim() ? { bonus: l.bonus.trim() } : {}),
       ...(l.notes?.trim() ? { notes: l.notes.trim() } : {}),
     }))
     const payload = JSON.stringify(items)
@@ -148,150 +171,169 @@ export default function OrderSheetsPage() {
   }
 
   return (
-    <>
-      <PageHeader
-        title="Orders"
-        actions={
-          <button
-            type="button"
-            onClick={() => setSelectorOpen(true)}
-            disabled={atCap}
-            aria-label="Browse catalog"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition shadow-2xs"
-          >
-            <Search className="size-4 shrink-0" aria-hidden />
-            <span className="hidden sm:inline">Browse catalog</span>
-          </button>
-        }
-      />
+    <div className="flex flex-col h-[100dvh] max-h-[100dvh] overflow-hidden">
+      <div className="flex-1 overflow-y-auto overscroll-contain pb-28 sm:pb-12 space-y-4">
+        <PageHeader
+          title="Orders"
+          actions={
+            <button
+              type="button"
+              onClick={() => setSelectorOpen(true)}
+              disabled={atCap}
+              aria-label="Browse catalog"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition shadow-2xs"
+            >
+              <Search className="size-4 shrink-0" aria-hidden />
+              <span className="hidden sm:inline">Browse catalog</span>
+            </button>
+          }
+        />
 
-      <div className="mb-4">
-        <OrderQuickSearch addedIds={addedIds} disabled={submitting} onAdd={addProduct} />
-      </div>
+        <div>
+          <OrderQuickSearch addedIds={addedIds} disabled={submitting} onAdd={addProduct} />
+        </div>
 
-      {lines.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-          <ul className="divide-y divide-slate-100">
-            {lines.map((line) => {
-              const invalid = !isValidQuantity(line.quantity)
-              const gone = unavailable.has(line.product.id)
-              const isEditingNote = editingNoteId === line.product.id
-              return (
-                <li key={line.product.id} className={cn('p-3.5 sm:p-4 transition-colors', gone && 'bg-red-50')}>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-sm text-slate-900">{line.product.itemName}</p>
-                      <p className="truncate text-xs text-slate-500">
-                        {[line.product.tradeName, line.product.barcode, line.product.bonus ? `Bonus: ${line.product.bonus}` : ''].filter(Boolean).join(' · ')}
-                      </p>
+        {lines.length > 0 && (
+          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            <ul className="divide-y divide-slate-100">
+              {lines.map((line) => {
+                const invalid = !isValidQuantity(line.quantity)
+                const gone = unavailable.has(line.product.id)
+                const isEditingNote = editingNoteId === line.product.id
+                return (
+                  <li key={line.product.id} className={cn('p-3.5 sm:p-4 transition-colors', gone && 'bg-red-50')}>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-sm text-slate-900">{line.product.itemName}</p>
+                        {line.product.tradeName && (
+                          <p className="truncate text-xs text-slate-500">{line.product.tradeName}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1 sm:pt-0 border-t border-slate-50 sm:border-0">
+                        <div className="flex items-center gap-2">
+                          <div className="relative">
+                            <label className="sr-only" htmlFor={`bonus-${line.product.id}`}>
+                              Bonus for {line.product.itemName}
+                            </label>
+                            <input
+                              id={`bonus-${line.product.id}`}
+                              type="text"
+                              autoComplete="off"
+                              value={line.bonus}
+                              onChange={(e) => updateBonus(line.product.id, e.target.value)}
+                              placeholder="Bonus"
+                              title={`Bonus for ${line.product.itemName}`}
+                              className="h-9 sm:h-10 w-20 sm:w-24 rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 text-center text-[16px] sm:text-sm font-bold text-amber-900 placeholder-amber-400 outline-none transition focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 shadow-2xs"
+                            />
+                          </div>
+                          <StockBadge stock={line.product.stock} productId={line.product.id} />
+                        </div>
+                        <div className="flex items-center gap-1.5 sm:gap-2">
+                          <label className="sr-only" htmlFor={`qty-${line.product.id}`}>
+                            Quantity for {line.product.itemName}
+                          </label>
+                          <input
+                            id={`qty-${line.product.id}`}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={line.quantity}
+                            onChange={(e) => updateQuantity(line.product.id, e.target.value)}
+                            aria-invalid={invalid || undefined}
+                            className={cn(
+                              'h-9 sm:h-10 w-20 sm:w-24 rounded-xl border bg-slate-50/80 px-2.5 sm:px-3 text-end text-[16px] sm:text-sm font-semibold tabular-nums outline-none transition focus:bg-white focus:ring-2',
+                              invalid
+                                ? 'border-red-400 focus:ring-red-500/20'
+                                : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/20',
+                            )}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setEditingNoteId((curr) => (curr === line.product.id ? null : line.product.id))}
+                            aria-label={line.notes ? `Edit note for ${line.product.itemName}` : `Add note for ${line.product.itemName}`}
+                            title={line.notes ? `Note: ${line.notes}` : 'Add note'}
+                            className={cn(
+                              'inline-flex size-9 sm:size-10 items-center justify-center rounded-xl transition shrink-0',
+                              line.notes
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 ring-1 ring-emerald-600/20'
+                                : 'border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                            )}
+                          >
+                            <StickyNote className="size-4" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeLine(line.product.id)}
+                            aria-label={`Remove ${line.product.itemName}`}
+                            className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition shrink-0"
+                          >
+                            <Trash2 className="size-4" aria-hidden />
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1 sm:pt-0 border-t border-slate-50 sm:border-0">
-                      <StockBadge stock={line.product.stock} productId={line.product.id} />
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        <label className="sr-only" htmlFor={`qty-${line.product.id}`}>
-                          Quantity for {line.product.itemName}
-                        </label>
+                    {isEditingNote ? (
+                      <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-slate-100">
                         <input
-                          id={`qty-${line.product.id}`}
-                          inputMode="decimal"
-                          autoComplete="off"
-                          value={line.quantity}
-                          onChange={(e) => updateQuantity(line.product.id, e.target.value)}
-                          aria-invalid={invalid || undefined}
-                          className={cn(
-                            'h-9 sm:h-10 w-20 sm:w-24 rounded-xl border bg-slate-50/80 px-2.5 sm:px-3 text-end text-sm font-semibold tabular-nums outline-none transition focus:bg-white focus:ring-2',
-                            invalid
-                              ? 'border-red-400 focus:ring-red-500/20'
-                              : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/20',
-                          )}
+                          type="text"
+                          autoFocus
+                          placeholder="Add note..."
+                          value={line.notes ?? ''}
+                          onChange={(e) => updateNotes(line.product.id, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') setEditingNoteId(null)
+                            if (e.key === 'Escape') setEditingNoteId(null)
+                          }}
+                          className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[16px] sm:text-xs text-slate-900 placeholder-slate-400 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
                         />
                         <button
                           type="button"
-                          onClick={() => setEditingNoteId((curr) => (curr === line.product.id ? null : line.product.id))}
-                          aria-label={line.notes ? `Edit note for ${line.product.itemName}` : `Add note for ${line.product.itemName}`}
-                          title={line.notes ? `Note: ${line.notes}` : 'Add note'}
-                          className={cn(
-                            'inline-flex size-9 sm:size-10 items-center justify-center rounded-xl transition shrink-0',
-                            line.notes
-                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 ring-1 ring-emerald-600/20'
-                              : 'border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600',
-                          )}
+                          onClick={() => setEditingNoteId(null)}
+                          className="h-9 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shrink-0"
                         >
-                          <StickyNote className="size-4" aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeLine(line.product.id)}
-                          aria-label={`Remove ${line.product.itemName}`}
-                          className="inline-flex size-9 sm:size-10 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition shrink-0"
-                        >
-                          <Trash2 className="size-4" aria-hidden />
+                          Done
                         </button>
                       </div>
-                    </div>
-                  </div>
-
-                  {isEditingNote ? (
-                    <div className="mt-2.5 flex items-center gap-2 pt-2 border-t border-slate-100">
-                      <input
-                        type="text"
-                        autoFocus
-                        placeholder="Add note..."
-                        value={line.notes ?? ''}
-                        onChange={(e) => updateNotes(line.product.id, e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') setEditingNoteId(null)
-                          if (e.key === 'Escape') setEditingNoteId(null)
-                        }}
-                        className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 placeholder-slate-400 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setEditingNoteId(null)}
-                        className="h-9 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shrink-0"
+                    ) : line.notes ? (
+                      <div
+                        onClick={() => setEditingNoteId(line.product.id)}
+                        className="mt-1.5 flex items-center gap-1.5 cursor-pointer group"
+                        title="Click to edit note"
                       >
-                        Done
-                      </button>
-                    </div>
-                  ) : line.notes ? (
-                    <div
-                      onClick={() => setEditingNoteId(line.product.id)}
-                      className="mt-1.5 flex items-center gap-1.5 cursor-pointer group"
-                      title="Click to edit note"
-                    >
-                      <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md">Note</span>
-                      <p className="text-xs text-slate-600 italic truncate group-hover:text-slate-900 transition">
-                        {line.notes}
-                      </p>
-                    </div>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-slate-200 bg-slate-50/60 p-3.5 sm:p-4">
-            <span className="text-sm text-slate-600">
-              {lines.length} {lines.length === 1 ? 'line' : 'lines'}
-              {atCap ? ' · maximum reached' : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={!allValid || submitting}
-              className="w-full sm:w-auto inline-flex h-11 sm:h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition shadow-xs"
-            >
-              {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
-              Submit order
-            </button>
+                        <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md">Note</span>
+                        <p className="text-xs text-slate-600 italic truncate group-hover:text-slate-900 transition">
+                          {line.notes}
+                        </p>
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-slate-200 bg-slate-50/60 p-3.5 sm:p-4">
+              <span className="text-sm text-slate-600">
+                {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+                {atCap ? ' · maximum reached' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={!allValid || submitting}
+                className="w-full sm:w-auto inline-flex h-11 sm:h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition shadow-xs"
+              >
+                {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                Submit order
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <OrderHistory reloadToken={historyTick} />
+        <OrderHistory reloadToken={historyTick} />
 
-      <ProductSelector open={selectorOpen} onClose={() => setSelectorOpen(false)} onSelect={addProduct} />
-    </>
+        <ProductSelector open={selectorOpen} onClose={() => setSelectorOpen(false)} onSelect={addProduct} />
+      </div>
+    </div>
   )
 }
 
@@ -338,12 +380,25 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
   const [creators, setCreators] = useState<OrderSheetCreator[]>([])
   const [creatorsToken, setCreatorsToken] = useState(0)
 
+  const [searchQuery, setSearchQuery] = useState('')
+
+  // Filter list strictly by Item Name or Treatment Name (tradeName)
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return items
+    return items.filter((row) => {
+      const matchItem = row.productItemName?.toLowerCase().includes(q)
+      const matchTrade = row.productTradeName?.toLowerCase().includes(q)
+      return Boolean(matchItem || matchTrade)
+    })
+  }, [items, searchQuery])
+
   // Move to shortage confirmation state
-  const [confirmingShortageId, setConfirmingShortageId] = useState<string | null>(null)
+  const [rowToMove, setRowToMove] = useState<OrderSheet | null>(null)
   const [movingId, setMovingId] = useState<string | null>(null)
 
   // Delete confirmation state
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
+  const [rowToDelete, setRowToDelete] = useState<OrderSheet | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -386,8 +441,8 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
 
   const changeCreator = (value: string) => {
     setCreatedBy(value)
-    setConfirmingShortageId(null)
-    setConfirmingDeleteId(null)
+    setRowToMove(null)
+    setRowToDelete(null)
   }
 
   const moveToShortage = async (row: OrderSheet) => {
@@ -402,7 +457,7 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
       if (err instanceof ApiError && err.status === 409) setRetryToken((n) => n + 1)
     } finally {
       setMovingId(null)
-      setConfirmingShortageId(null)
+      setRowToMove(null)
     }
   }
 
@@ -418,7 +473,7 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
       if (err instanceof ApiError && err.status === 409) setRetryToken((n) => n + 1)
     } finally {
       setDeletingId(null)
-      setConfirmingDeleteId(null)
+      setRowToDelete(null)
     }
   }
 
@@ -439,32 +494,57 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
       </button>
 
       {open && (
-        <div id="submitted-orders-panel" className="border-t border-slate-100 p-3 sm:p-4">
-          {isManager && (creators.length > 0 || createdBy) && (
-            <div className="mb-3 flex justify-end">
-              <label className="sr-only" htmlFor="orders-created-by">
-                Created by
-              </label>
-              <select
-                id="orders-created-by"
-                value={createdBy}
-                onChange={(e) => changeCreator(e.target.value)}
-                className="h-8 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-700 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
-              >
-                <option value="">All users</option>
-                {creators.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.email}
-                  </option>
-                ))}
-              </select>
+        <div id="submitted-orders-panel" className="border-t border-slate-100 p-3 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by item name or treatment name..."
+                className="block h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 ps-9 pe-9 text-[16px] sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-lg transition"
+                  aria-label="Clear search"
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              )}
             </div>
-          )}
+
+            {isManager && (creators.length > 0 || createdBy) && (
+              <div className="shrink-0 flex items-center">
+                <label className="sr-only" htmlFor="orders-created-by">
+                  Created by
+                </label>
+                <select
+                  id="orders-created-by"
+                  value={createdBy}
+                  onChange={(e) => changeCreator(e.target.value)}
+                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[16px] sm:text-xs text-slate-700 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
+                >
+                  <option value="">All users</option>
+                  {creators.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
 
           <OrderHistoryBody
             status={status}
             error={current?.error ?? null}
-            items={items}
+            items={filteredItems}
+            searchQuery={searchQuery}
+            onClearSearch={() => setSearchQuery('')}
             onRetry={() => setRetryToken((n) => n + 1)}
             renderAction={(row) => {
               const isOwnOrder = currentUser?.id === row.createdBy.id
@@ -474,31 +554,35 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
               return (
                 <div className="inline-flex items-center gap-1.5 justify-end">
                   {isManager && (
-                    <ShortageAction
-                      confirming={confirmingShortageId === row.id}
-                      busy={movingId === row.id}
+                    <button
+                      type="button"
                       disabled={isBusy}
-                      onAsk={() => {
-                        setConfirmingShortageId(row.id)
-                        setConfirmingDeleteId(null)
-                      }}
-                      onCancel={() => setConfirmingShortageId(null)}
-                      onConfirm={() => void moveToShortage(row)}
-                    />
+                      onClick={() => setRowToMove(row)}
+                      className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40 transition"
+                    >
+                      {movingId === row.id ? (
+                        <Loader2 className="size-3.5 animate-spin text-slate-400" />
+                      ) : (
+                        'Shortage'
+                      )}
+                    </button>
                   )}
 
                   {canDelete && (
-                    <DeleteAction
-                      confirming={confirmingDeleteId === row.id}
-                      busy={deletingId === row.id}
+                    <button
+                      type="button"
                       disabled={isBusy}
-                      onAsk={() => {
-                        setConfirmingDeleteId(row.id)
-                        setConfirmingShortageId(null)
-                      }}
-                      onCancel={() => setConfirmingDeleteId(null)}
-                      onConfirm={() => void handleDelete(row)}
-                    />
+                      onClick={() => setRowToDelete(row)}
+                      className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 transition"
+                      title="Delete order line"
+                      aria-label="Delete order line"
+                    >
+                      {deletingId === row.id ? (
+                        <Loader2 className="size-3.5 animate-spin text-red-500" />
+                      ) : (
+                        <Trash2 className="size-3.5" aria-hidden />
+                      )}
+                    </button>
                   )}
                 </div>
               )
@@ -518,93 +602,51 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
           )}
         </div>
       )}
+
+      {/* Move to Shortage Confirmation */}
+      <ConfirmModal
+        open={Boolean(rowToMove)}
+        title="Move to Shortage List?"
+        description={
+          rowToMove ? (
+            <>
+              Move <span className="font-semibold text-slate-900">{rowToMove.productItemName}</span> (Qty: {formatDecimal(rowToMove.quantity)}) to the shortage list? A purchase request will be created and this line will be removed from pending orders.
+            </>
+          ) : undefined
+        }
+        confirmText="Move to Shortage"
+        variant="warning"
+        busy={Boolean(rowToMove && movingId === rowToMove.id)}
+        onClose={() => setRowToMove(null)}
+        onConfirm={async () => {
+          if (rowToMove) {
+            await moveToShortage(rowToMove)
+          }
+        }}
+      />
+
+      {/* Delete Order Line Confirmation */}
+      <ConfirmModal
+        open={Boolean(rowToDelete)}
+        title="Delete Order Line?"
+        description={
+          rowToDelete ? (
+            <>
+              Are you sure you want to delete the pending order for <span className="font-semibold text-slate-900">{rowToDelete.productItemName}</span>? This action cannot be undone.
+            </>
+          ) : undefined
+        }
+        confirmText="Delete Line"
+        variant="danger"
+        busy={Boolean(rowToDelete && deletingId === rowToDelete.id)}
+        onClose={() => setRowToDelete(null)}
+        onConfirm={async () => {
+          if (rowToDelete) {
+            await handleDelete(rowToDelete)
+          }
+        }}
+      />
     </section>
-  )
-}
-
-function ShortageAction(props: {
-  confirming: boolean
-  busy: boolean
-  disabled: boolean
-  onAsk: () => void
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  if (props.busy) return <Loader2 className="ms-auto size-4 animate-spin text-slate-400" aria-label="Moving" />
-  if (!props.confirming) {
-    return (
-      <button
-        type="button"
-        onClick={props.onAsk}
-        disabled={props.disabled}
-        className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40 transition"
-      >
-        Shortage
-      </button>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1">
-      <button
-        type="button"
-        onClick={props.onConfirm}
-        className="rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-200 transition"
-      >
-        Move
-      </button>
-      <button
-        type="button"
-        onClick={props.onCancel}
-        aria-label="Cancel"
-        className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 transition"
-      >
-        <X className="size-3.5" aria-hidden />
-      </button>
-    </span>
-  )
-}
-
-function DeleteAction(props: {
-  confirming: boolean
-  busy: boolean
-  disabled: boolean
-  onAsk: () => void
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  if (props.busy) return <Loader2 className="size-4 animate-spin text-red-500" aria-label="Deleting" />
-  if (!props.confirming) {
-    return (
-      <button
-        type="button"
-        onClick={props.onAsk}
-        disabled={props.disabled}
-        className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 transition"
-        title="Delete order line"
-        aria-label="Delete order line"
-      >
-        <Trash2 className="size-3.5" aria-hidden />
-      </button>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1">
-      <button
-        type="button"
-        onClick={props.onConfirm}
-        className="rounded-md bg-red-100 px-2 py-1 text-xs font-semibold text-red-900 hover:bg-red-200 transition"
-      >
-        Delete
-      </button>
-      <button
-        type="button"
-        onClick={props.onCancel}
-        aria-label="Cancel delete"
-        className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 transition"
-      >
-        <X className="size-3.5" aria-hidden />
-      </button>
-    </span>
   )
 }
 
@@ -612,12 +654,16 @@ function OrderHistoryBody({
   status,
   error,
   items,
+  searchQuery,
+  onClearSearch,
   onRetry,
   renderAction,
 }: {
   status: 'loading' | 'success' | 'error'
   error: string | null
   items: OrderSheet[]
+  searchQuery?: string
+  onClearSearch?: () => void
   onRetry: () => void
   renderAction?: (row: OrderSheet) => ReactNode
 }) {
@@ -643,6 +689,22 @@ function OrderHistoryBody({
     )
   }
   if (items.length === 0) {
+    if (searchQuery) {
+      return (
+        <div className="py-8 text-center space-y-2">
+          <p className="text-sm text-slate-500">No orders match "{searchQuery}" in item or treatment name.</p>
+          {onClearSearch && (
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 underline"
+            >
+              Clear filter
+            </button>
+          )}
+        </div>
+      )
+    }
     return <p className="py-8 text-center text-sm text-slate-500">No pending orders</p>
   }
   return (

@@ -1,142 +1,221 @@
 import { Menu, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { useAuthStore } from '../features/auth/auth.store'
 import { cn } from '../lib/cn'
 import { BOTTOM_NAV_MAX_ITEMS, navItemsForUser, type NavItem } from './navigation'
 
-const GRID_COLS: Record<number, string> = {
-  1: 'grid-cols-1',
-  2: 'grid-cols-2',
-  3: 'grid-cols-3',
-  4: 'grid-cols-4',
-  5: 'grid-cols-5',
-}
-
-const itemClass = (isActive: boolean) =>
-  cn(
-    'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-all duration-200',
-    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600',
-    isActive ? 'text-emerald-600' : 'text-slate-400 active:text-slate-600',
-  )
-
-function NavIcon({ item, isActive }: { item: NavItem; isActive: boolean }) {
-  const Icon = item.icon
-  return (
-    <>
-      <span
-        className={cn(
-          'flex h-8 w-10 items-center justify-center rounded-xl transition-all duration-200',
-          isActive ? 'bg-emerald-50 text-emerald-600' : 'text-slate-400',
-        )}
-      >
-        <Icon className="size-[18px]" aria-hidden />
-      </span>
-      <span className="max-w-full truncate px-1 leading-none">{item.label}</span>
-    </>
-  )
+const isItemActive = (item: NavItem, pathname: string) => {
+  if (item.end) return pathname === item.to
+  return item.to === '/' ? pathname === '/' : pathname.startsWith(item.to)
 }
 
 export function BottomNav() {
   const user = useAuthStore((s) => s.user)
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
-  if (!user) return null
 
-  const all = navItemsForUser(user)
+  const all = useMemo(() => (user ? navItemsForUser(user) : []), [user])
   const overflow = all.length > BOTTOM_NAV_MAX_ITEMS
-  const primary = overflow ? all.slice(0, BOTTOM_NAV_MAX_ITEMS - 1) : all
-  const extra = overflow ? all.slice(BOTTOM_NAV_MAX_ITEMS - 1) : []
-  const extraActive = extra.some((item) => location.pathname.startsWith(item.to))
+  const primary = useMemo(
+    () => (overflow ? all.slice(0, BOTTOM_NAV_MAX_ITEMS - 1) : all),
+    [all, overflow],
+  )
+  const extra = useMemo(
+    () => (overflow ? all.slice(BOTTOM_NAV_MAX_ITEMS - 1) : []),
+    [all, overflow],
+  )
+
+  const extraActive = useMemo(
+    () => extra.some((item) => isItemActive(item, location.pathname)),
+    [extra, location.pathname],
+  )
+
+  // Determine active item index for the animated sliding indicator
+  const activeIndex = useMemo(() => {
+    const idx = primary.findIndex((item) => isItemActive(item, location.pathname))
+    if (idx !== -1) return idx
+    if (extraActive) return primary.length // More button index
+    return -1
+  }, [primary, extraActive, location.pathname])
+
+  if (!user || all.length === 0) return null
+
+  const totalCount = primary.length + (overflow ? 1 : 0)
 
   return (
     <>
-      <nav
-        aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/60 bg-white/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
-      >
-        <ul className={cn('grid', 'pt-1.5 pb-3', GRID_COLS[primary.length + (overflow ? 1 : 0)])}>
-          {primary.map((item) => (
-            <li key={item.to} className="flex">
-              <NavLink to={item.to} end={item.end} className={({ isActive }) => itemClass(isActive)}>
-                {({ isActive }) => <NavIcon item={item} isActive={isActive} />}
-              </NavLink>
-            </li>
-          ))}
-          {overflow && (
-            <li className="flex">
+      {/* Floating Container */}
+      <div className="fixed bottom-3.5 inset-x-0 z-40 flex justify-center px-4 pointer-events-none md:hidden pb-[env(safe-area-inset-bottom)]">
+        <nav
+          aria-label="Primary Mobile Navigation"
+          className="pointer-events-auto relative w-full max-w-sm sm:max-w-md h-16 rounded-full bg-white/85 backdrop-blur-xl backdrop-saturate-150 border border-white/70 shadow-[0_12px_36px_-6px_rgba(15,23,42,0.16)] ring-1 ring-slate-900/5 p-1.5 flex items-center"
+        >
+          {/* Animated Sliding Pill Background Indicator */}
+          {activeIndex >= 0 && (
+            <div
+              className="absolute top-1.5 bottom-1.5 left-0 transition-transform duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)] pointer-events-none p-0.5"
+              style={{
+                width: `${100 / totalCount}%`,
+                transform: `translateX(${activeIndex * 100}%)`,
+              }}
+            >
+              <div className="w-full h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 shadow-md shadow-emerald-600/30" />
+            </div>
+          )}
+
+          {/* Nav Items List */}
+          <div className="relative flex items-center justify-between w-full h-full">
+            {primary.map((item) => {
+              const Icon = item.icon
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    cn(
+                      'relative z-10 flex-1 h-full flex flex-col items-center justify-center text-center focus-visible:outline-none transition-all duration-200 select-none group',
+                      isActive ? 'text-white' : 'text-slate-400 hover:text-slate-600 active:scale-95',
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <Icon
+                        className={cn(
+                          'size-5 transition-transform duration-200',
+                          isActive && 'scale-105 -translate-y-0.5',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {isActive ? (
+                        <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-[56px] animate-in fade-in zoom-in-95 duration-200">
+                          {item.label}
+                        </span>
+                      ) : (
+                        <span className="sr-only">{item.label}</span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              )
+            })}
+
+            {/* Overflow "More" Button */}
+            {overflow && (
               <button
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen(true)}
-                className={itemClass(extraActive)}
+                className={cn(
+                  'relative z-10 flex-1 h-full flex flex-col items-center justify-center text-center focus-visible:outline-none transition-all duration-200 select-none group',
+                  extraActive ? 'text-white' : 'text-slate-400 hover:text-slate-600 active:scale-95',
+                )}
               >
-                <NavIcon item={{ to: '#more', label: 'More', icon: Menu, roles: [] }} isActive={extraActive} />
+                <Menu
+                  className={cn(
+                    'size-5 transition-transform duration-200',
+                    extraActive && 'scale-105 -translate-y-0.5',
+                  )}
+                  aria-hidden="true"
+                />
+                {extraActive ? (
+                  <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-[56px] animate-in fade-in zoom-in-95 duration-200">
+                    More
+                  </span>
+                ) : (
+                  <span className="sr-only">More</span>
+                )}
               </button>
-            </li>
-          )}
-        </ul>
-      </nav>
+            )}
+          </div>
+        </nav>
+      </div>
+
+      {/* Overflow More Drawer Sheet */}
       {overflow && <MoreSheet open={moreOpen} items={extra} onClose={() => setMoreOpen(false)} />}
     </>
   )
 }
 
 function MoreSheet({ open, items, onClose }: { open: boolean; items: NavItem[]; onClose: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const location = useLocation()
   const titleId = useId()
 
   useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
-  }, [open])
+    if (!open) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [open, onClose])
+
+  if (!open) return null
 
   return (
-    <dialog
-      ref={dialogRef}
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-labelledby={titleId}
-      onClose={onClose}
+      className="fixed inset-0 z-50 flex flex-col justify-end p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-200 md:hidden"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
-      className="m-0 mt-auto w-full max-w-full rounded-t-2xl bg-white p-0 text-slate-900 backdrop:bg-slate-900/50 md:hidden overflow-hidden"
     >
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-        <h2 id={titleId} className="text-base font-semibold">
-          More
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="inline-flex size-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-        >
-          <X className="size-5" aria-hidden />
-        </button>
+      <div
+        className="w-full max-w-sm sm:max-w-md mx-auto bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/70 overflow-hidden transform transition-all animate-in slide-in-from-bottom duration-200 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+            <h2 id={titleId} className="text-base font-semibold text-slate-900">
+              More Navigation
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="size-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition-colors"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <ul className="p-3 space-y-1">
+          {items.map(({ to, label, icon: Icon, end }) => {
+            const isActive = isItemActive({ to, end } as NavItem, location.pathname)
+            return (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  end={end}
+                  onClick={onClose}
+                  className={cn(
+                    'flex h-12 items-center gap-3.5 rounded-2xl px-4 text-sm font-medium transition-colors',
+                    isActive
+                      ? 'bg-emerald-50 text-emerald-700 font-semibold shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100/70',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'size-8 rounded-xl flex items-center justify-center',
+                      isActive ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500',
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            )
+          })}
+        </ul>
       </div>
-      <ul className="p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        {items.map(({ to, label, icon: Icon, end }) => (
-          <li key={to}>
-            <NavLink
-              to={to}
-              end={end}
-              onClick={onClose}
-              className={({ isActive }) =>
-                cn(
-                  'flex h-12 items-center gap-3 rounded-lg px-3 text-sm font-medium',
-                  isActive ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-100',
-                )
-              }
-            >
-              <Icon className="size-5" aria-hidden />
-              {label}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </dialog>
+    </div>
   )
 }

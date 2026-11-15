@@ -19,6 +19,7 @@ import { suppliersRouter } from './modules/suppliers/suppliers.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { notesRouter } from './modules/notes/notes.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
+import { backupsRouter } from './modules/backups/backups.routes.js';
 
 export function createApp() {
   const app = express();
@@ -106,9 +107,11 @@ export function createApp() {
   protectedApi.use('/purchase-orders', purchaseOrdersRouter);
   protectedApi.use('/notes', notesRouter);
   protectedApi.use('/reports', reportsRouter);
+  protectedApi.use('/backups', backupsRouter);
   api.use(protectedApi);
 
   app.use('/api/v1', api);
+  app.use('/api/backups', authenticate, backupsRouter);
 
   // Fallback route: serve web/dist/index.html so React Router handles client-side routing on page reloads
   app.get('{*splat}', (req, res, next) => {

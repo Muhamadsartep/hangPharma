@@ -656,7 +656,7 @@ export default function ProcurementPage() {
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 text-xs">
+                        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100 text-xs items-center">
                           <div>
                             <span className="text-slate-400 block text-[11px] font-medium">Needed Qty</span>
                             <span className="font-bold text-slate-900 text-sm tabular-nums">
@@ -666,6 +666,16 @@ export default function ProcurementPage() {
                           <div>
                             <span className="text-slate-400 block text-[11px] font-medium">Current Stock</span>
                             <StockBadge stock={row.productStock} productId={row.productId} />
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[11px] font-medium">Bonus</span>
+                            {row.productBonus ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                {row.productBonus}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 text-xs">—</span>
+                            )}
                           </div>
                         </div>
 
@@ -720,6 +730,7 @@ export default function ProcurementPage() {
                         <th className="px-3 sm:px-4 py-3 text-start font-semibold">Product</th>
                         <th className="px-3 sm:px-4 py-3 text-end font-semibold">Qty</th>
                         <th className="px-3 sm:px-4 py-3 text-start font-semibold">Stock</th>
+                        <th className="px-3 sm:px-4 py-3 text-start font-semibold">Bonus</th>
                         <th className="hidden md:table-cell px-3 sm:px-4 py-3 text-start font-semibold">Requested By</th>
                         <th className="hidden lg:table-cell px-3 sm:px-4 py-3 text-start font-semibold">Date</th>
                         <th className="hidden sm:table-cell px-3 sm:px-4 py-3 text-start font-semibold">Allocation</th>
@@ -761,6 +772,15 @@ export default function ProcurementPage() {
                             </td>
                             <td className="px-3 sm:px-4 py-3">
                               <StockBadge stock={row.productStock} productId={row.productId} />
+                            </td>
+                            <td className="px-3 sm:px-4 py-3">
+                              {row.productBonus ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                  {row.productBonus}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-xs">—</span>
+                              )}
                             </td>
                             <td className="hidden md:table-cell px-3 sm:px-4 py-3">
                               <p className="text-xs font-medium text-slate-900">{row.requestedBy.email}</p>

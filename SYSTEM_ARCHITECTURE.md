@@ -84,7 +84,7 @@ graph TD
   - **NRT & KFGQPC Uthmanic Fonts**: Used for Arabic and Kurdish pharmaceutical text, trade names, medicine catalogs, and printable supplier order sheets to guarantee proper rendering of Arabic script, ligatures, and diacritics.
 
 ### iOS-Like Glassmorphic Mobile UI Patterns
-- **Bottom Navigation (`BottomNav.tsx`)**: Glassmorphic frosted-glass bar (`bg-white/80 backdrop-blur-md border-t border-slate-200/60`). Active tab: icon inside a subtle `bg-emerald-50 rounded-xl` pill with `text-emerald-600`; inactive tab: `text-slate-400`. Icons are `size-[18px]`; no chunky full-width pill backgrounds. `pb-[env(safe-area-inset-bottom)] pt-1.5 pb-3` for iPhone-safe spacing.
+- **Bottom Navigation (`BottomNav.tsx`)**: Floating frosted capsule (`rounded-full bg-white/85 backdrop-blur-xl border border-white/70 shadow-[0_12px_36px_-6px_rgba(15,23,42,0.16)] ring-1 ring-slate-900/5`) suspended 14px above screen bottom with iPhone home-indicator safe inset (`pb-[env(safe-area-inset-bottom)]`). Features an animated sliding emerald-to-teal gradient pill (`bg-gradient-to-r from-emerald-600 to-teal-500 shadow-md shadow-emerald-600/30`) with springy cubic-bezier physics. Minimalist typography: inactive tabs display clean SVG icons only; active tabs reveal bold micro-labels (`text-[10px] font-semibold text-white`). Includes a floating glassmorphic `MoreSheet` bottom drawer for overflow items.
 - **Mobile Header (`MobileHeader.tsx`)**: Premium sticky header (`bg-white/80 backdrop-blur-md border-b border-slate-200/60`). Logo (`h-7`) + app name (`text-sm font-semibold text-slate-900`) + emerald role pill (`rounded-full bg-emerald-50 text-emerald-700 text-[10px]`). Logout = `size-9 rounded-full text-slate-400 hover:bg-slate-100 hover:text-red-500 transition-colors` — subtle circular icon button.
 - **Filter Inputs & Collapsible Mobile Search**:
   - `NotebookPage.tsx`: Compact filter toggle with transparent native select overlay on mobile (`sm:hidden`) and standard labeled select on desktop (`hidden sm:flex`).
@@ -115,6 +115,7 @@ graph TD
     - On `sm:` viewports, renders a balanced split layout with item range summary on the left and windowed numeric page buttons on the right.
 - **Modals & Dialogs**:
   - All dialog components (`Modal.tsx`, `ProductSelector.tsx`, `ProductImportModal.tsx`, `NewSpecialOrderModal`, etc.) use responsive relative widths: `w-full max-w-full sm:w-[95vw] sm:max-w-lg overflow-hidden`.
+  - **Global Confirmation Modal (`ConfirmModal.tsx`)**: Reusable standardized confirmation dialog replacing all native browser `window.confirm()` popups. Features a dark backdrop blur overlay (`bg-slate-900/60 backdrop-blur-sm`), centered white card with subtle entry animation, dynamic title and description, semantic icons (`Trash2`, `AlertTriangle`, `Info`), subtle 'Cancel' button, and distinct action button styled per variant (`danger`, `warning`, `primary`, `neutral`) with built-in loading spinner support.
   - Headers feature `truncate` and `min-w-0` to protect modal titles from overflowing close buttons.
   - Footers integrate safe-area-inset padding (`pb-[max(0.75rem,env(safe-area-inset-bottom))]`).
 - **Toasts & Notifications**:
@@ -133,10 +134,11 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
 | `/order-sheets` | `OrderSheetsPage.tsx` | All Roles | Create and submit draft orders in atomic batches; browse pending queue, move orders to shortages, or delete. |
 | `/procurement` | `ProcurementPage.tsx` | Managers (`Admin`, `Pharmacist`) | Unified workbench for managing shortages and supplier procurement: filter and assign pending shortages, draft vendor notes, print order sheets, generate formal Purchase Orders (PO), and review PO history. |
 | `/suppliers` | `SuppliersPage.tsx` | Managers (`Admin`, `Pharmacist`) | Supplier/warehouse directory: search, create, edit, soft-delete, and bulk import from Excel. |
-| `/special-orders`| `SpecialOrdersPage.tsx` | All Roles | Rare Items & Sourcing Tracker: collaborative Kanban-board tracking hard-to-find materials across `PENDING`, `SOURCING`, `ORDERED`, and `RESOLVED` with mobile accordions and quick item tracking. |
+| `/special-orders`| `SpecialOrdersPage.tsx` | All Roles | Rare Items & Sourcing Tracker: simplified single-list sourcing tracker for hard-to-find materials across `PENDING`, `SOURCING`, `ORDERED`, and `RESOLVED` with direct status badges, one-click resolve, and quick item tracking. |
 | `/products` | `ProductsPage.tsx` | All Roles (Managers create/import) | Master product catalog: filter by generic name, trade name, barcode; pagination; modal creation; Excel import; inline stock views. |
 | `/reports` | `ReportsPage.tsx` | Admin / `VIEW_REPORTS` | Executive analytics dashboard: real-time KPI metrics, top ordered medicines, PO status distribution, and supplier volume rankings. |
 | `/users` | `UsersPage.tsx` | Admin only | Staff account management: create, edit role, reset password, and deactivate accounts. |
+| `/backups` | `BackupManagementPage.tsx` | Admin only | Database Backup Management: automated 2:00 AM daily cron exports, on-demand manual SQL dumps, download streaming, and snapshot management. |
 | `*` | `Navigate to="/"` | Any | Fallback wildcard redirecting unknown routes to root. |
 
 ---
@@ -147,7 +149,7 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
 - **`AppLayout.tsx`**: Host shell. Conditionally switches between desktop side navigation (`Sidebar.tsx`) and mobile layout (`MobileHeader.tsx` + `BottomNav.tsx`).
 - **`Sidebar.tsx`**: Collapsible desktop sidebar using `useUiStore` (`sidebarCollapsed`). Displays branding with the official pharmacy logo (`/logo.png`), navigation links filtered by user role, online/offline status pill, and user profile with logout.
 - **`MobileHeader.tsx`**: Mobile header banner featuring the pharmacy logo (`/logo.png`), organization title, user role, and quick logout button.
-- **`BottomNav.tsx`**: Mobile bottom navigation limited to the top 5 highest-priority role items for ergonomic mobile one-handed access.
+- **`BottomNav.tsx`**: Mobile floating navigation bar with animated sliding pill active indicator, frosted glassmorphism, and overflow drawer. Limited to 5 primary items for ergonomic mobile one-handed access.
 - **`PageHeader.tsx`**: Reusable header component rendering title, description, and an actions slot for buttons (e.g., "Add Product", "Import Excel").
 
 ### 2. Login Page Experience (`LoginPage.tsx`)
@@ -214,7 +216,7 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
   - **Filter Controls**:
     - Filter toggle pills between "Unassigned" and "All Pending".
     - Date range filter toolbar with quick-preset pills ("Today", "7 days", "30 days"), manual `From Date` & `To Date` pickers, and clear button.
-  - **Dual-Mode Presentation**: Vertically stacked native cards on mobile (`block sm:hidden`) with full-width "Assign Supplier" / "Reject" actions; structured responsive table on desktop (`hidden sm:block`).
+  - **Dual-Mode Presentation**: Vertically stacked native cards on mobile (`block sm:hidden`) rendering Needed Qty, live `StockBadge`, and active product `bonus` badge with full-width "Assign Supplier" / "Reject" actions; structured responsive table on desktop (`hidden sm:block`) with dedicated Bonus column.
 - **Section 3: Purchase Orders History & Goods Receipt**:
   - Collapsible accordion with counter badge.
   - **Strict Default Date Filtering (Performance Optimization)**: Initial query strictly defaults to "Today" (`toYmd(new Date())`) to eliminate unbounded historical database scans on initial page load.
@@ -226,8 +228,9 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
 ### 6. Products Page Components (`ProductsPage.tsx`)
 - **Modern Search & Filter Card**: Clean card (`rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm`) housing the keyword search input and category/action controls.
 - **Dual-Mode Catalog Presentation**:
-  - **Mobile View (`block sm:hidden`)**: Vertically stacked native cards (`bg-white rounded-2xl border border-slate-100 p-4 shadow-sm`) rendering item name, trade name, barcode, bonus badge, live `StockBadge`, and minimalist Pencil "Edit" button for managers.
-  - **Desktop View (`hidden sm:block`)**: Crisp white card table container (`rounded-xl border border-slate-200 bg-white shadow-sm`) with inline manager edit action buttons.
+  - **Mobile View (`block sm:hidden`)**: Vertically stacked native cards (`bg-white rounded-2xl border border-slate-100 p-4 shadow-sm`) rendering item name, trade name, barcode, live `StockBadge`, inline-editable bonus badge (`InlineBonusEdit`), and minimalist Pencil "Edit" button for managers.
+  - **Desktop View (`hidden sm:block`)**: Crisp white card table container (`rounded-xl border border-slate-200 bg-white shadow-sm`) with inline-editable bonus cells and manager edit action buttons.
+  - **Inline Bonus Editing (`InlineBonusEdit`)**: Clickable bonus badges that seamlessly transform into inline inputs, updating product bonus deals on `blur` or `Enter` with instant optimistic reactivity and automatic search cache invalidation.
 - **Standardized Responsive Offset Pagination**:
   - Full offset-based pagination powered by backend `page` (1-based), responsive `limit` (`usePaginationLimit`: 5 on mobile, 10 on desktop), `skip = (page - 1) * limit`, and `take = limit`.
   - API returns standardized shape: `{ data, meta: { total, page, limit, totalPages } }` alongside backwards-compatible `{ items, total, page, limit, totalPages, nextCursor }`.
@@ -249,9 +252,12 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
 
 ### 8. Rare Items / Sourcing Tracker (`SpecialOrdersPage.tsx`)
 - **Full-Team Collaborative Sourcing**: Allows all employees to report, find leads for, and track hard-to-find medicines and rare pharmaceutical materials.
-- **Quick Tracking Header**: Minimalist quick-entry input at top to immediately append new rare items into the `PENDING` stage with optional sourcing hints.
-- **Desktop Kanban Board**: 4 responsive columns (`Pending`, `Sourcing`, `Ordered`, `Resolved`) with status counters, color-coded headers, and single-tap progressive action buttons ("Start Sourcing", "Mark Ordered", "Mark Resolved", "Reopen").
-- **Mobile Accordion View**: Stacked native collapsible cards with status counts and large touch targets for on-the-go pharmacy floor tracking.
+- **Quick Tracking Header**: Minimalist quick-entry input at top to immediately append new rare items with optional sourcing hints.
+- **Unified Single List UI**: Replaces legacy multi-column Kanban board with a sleek, responsive vertical list.
+  - **Item Name**: Bold, prominent typography for fast visual scanning.
+  - **Hints & Notes**: Directly accessible beneath the item title, clickable to edit sourcing leads.
+  - **Interactive Status Badge**: Color-coded pill (`Pending`, `Sourcing`, `Ordered`, `Resolved`) with one-click status transition dropdown.
+  - **Quick Action Bar**: One-click checkmark to toggle/mark resolved, notes edit modal trigger, and role-guarded trash delete.
 - **Sourcing Notes Modal**: Inline interactive editing of supplier leads, contacts, and notes per item.
 
 ### 9. Staff Users & Access Control Management (`UsersPage.tsx`)
@@ -279,6 +285,20 @@ All authenticated routes are rendered within `<RequireAuth>` inside the master `
   - **PO Status Distribution**: Stacked horizontal distribution bar with proportional percentages and detailed breakdown cards for `Completed`, `Partial`, and `Pending` lifecycle states.
   - **Top Suppliers Ranking**: Supplier order volume leaderboard with order counts, volume percentages, and visual bars.
 - **Dependency-Free Visualizations**: Zero external chart library dependencies, built entirely using responsive Tailwind CSS layouts, flexboxes, and proportional progress fills.
+
+### 11. Database Backup & Restore Management (`BackupManagementPage.tsx`)
+- **Automated & Manual Backups**: Combines a daily automated 2:00 AM background cron job (`node-cron`) with an on-demand "Run Manual Backup" capability for administrators.
+- **Configurable Storage Destination**: Configurable via the `BACKUP_DIR_PATH` environment variable (e.g. `/var/backups/hangpharma`), with automatic fallback to `./backups`. Directories are created dynamically if not already present.
+- **Child Process pg_dump Streaming**: Executes native `pg_dump` via `child_process.spawn` with cross-platform binary resolution, streaming clean SQL snapshots into the designated backup directory.
+- **Database Restore via UI & Local Upload**: Administrators can restore the live database either from an existing server snapshot or by uploading a `.sql` file directly from their personal device.
+  - **Local Upload & Restore**: Via `POST /api/v1/backups/restore-upload`, uses `multer` diskStorage to receive the `.sql` dump into a temporary directory (`/backups/tmp/`), restores it into PostgreSQL via `psql`, and automatically guarantees unlinking/deletion of the temporary file in a `try...finally` block.
+  - **Connection Termination**: Before executing `psql`, the backend executes `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid();` to drop idle or locked client sessions and prevent lock contention.
+  - **psql Child Process**: Spawns `psql` to cleanly restore the plaintext SQL dump into the live PostgreSQL database.
+  - **Safety Confirmations**: Strict danger warning via `ConfirmModal` (`"DANGER: This will wipe current live data and replace it entirely. You will be logged out. Are you absolutely sure?"`), coupled with a non-closable full-screen backdrop loading overlay during the operation, followed by automatic page reload (`window.location.reload()`).
+- **Admin-Restricted Access**: All backup endpoints and views are strictly restricted to users with the `Admin` role.
+- **Dual-Mode Snapshot Browser**: Responsive table on desktop and native cards on mobile detailing filename, formatted file size (KB/MB), and ISO creation timestamp.
+- **Direct Stream Download**: Authenticated streaming download endpoint (`/api/v1/backups/download/:filename`) with path-traversal prevention.
+- **Snapshot Lifecycle Management**: Integrated `ConfirmModal` for safely purging obsolete backup files from server storage.
 
 ---
 
@@ -345,7 +365,7 @@ AVAILABLE_PERMISSIONS:
   ├── DELETE_RECORDS         (Allows permanent deletion or deactivation across all modules)
   ├── ACCESS_PROCUREMENT     (Access to purchase orders, shortages, and goods receipts)
   ├── ACCESS_INVOICES        (Access to invoice generation, sequences, and history)
-  ├── ACCESS_SPECIAL_ORDERS  (Access to hard-to-find materials and Kanban sourcing board)
+  ├── ACCESS_SPECIAL_ORDERS  (Access to hard-to-find materials and rare items sourcing tracker)
   ├── MANAGE_USERS           (Access to employee accounts, role assignments, and permissions)
   └── VIEW_REPORTS           (Access to business intelligence analytics and dashboard)
 ```
@@ -418,12 +438,19 @@ AVAILABLE_PERMISSIONS:
   │     GET    /top-products          (Top 10 most ordered products by quantity using Prisma groupBy)
   │     GET    /po-status             (Purchase orders count and percentage breakdown by status)
   │     GET    /supplier-stats        (Top suppliers ranked by total assigned purchase orders)
-  └── /users                          (Module protected by 'MANAGE_USERS')
-        GET    /                      (List staff accounts with assigned permissions)
-        GET    /:id                   (Get user details)
-        POST   /                      (Create user with role, permissions, and Argon2 hash)
-        PATCH  /:id                   (Update email, role, password, or permissions)
-        DELETE /:id                   (Deactivate user; requires 'DELETE_RECORDS')
+  ├── /users                          (Module protected by 'MANAGE_USERS')
+  │     GET    /                      (List staff accounts with assigned permissions)
+  │     GET    /:id                   (Get user details)
+  │     POST   /                      (Create user with role, permissions, and Argon2 hash)
+  │     PATCH  /:id                   (Update email, role, password, or permissions)
+  │     DELETE /:id                   (Deactivate user; requires 'DELETE_RECORDS')
+  └── /backups                        (Module protected by 'Admin' role)
+        GET    /                      (List local database backups and configured directory, sorted newest first)
+        POST   /manual                (Trigger on-demand pg_dump backup execution)
+        POST   /restore               (Terminate active sessions and restore database from selected snapshot via psql)
+        POST   /restore-upload        (Upload .sql file via multer, terminate sessions, restore with psql, and cleanup temp file)
+        GET    /download/:filename    (Stream requested .sql backup file for download)
+        DELETE /:filename             (Delete backup file from server disk)
 
 ---
 
@@ -535,7 +562,10 @@ When implementing future updates or bug fixes:
    - Use `border border-slate-300 bg-white text-slate-700 hover:bg-slate-50` for secondary buttons.
    - Retain `tabular-nums` on all figures, quantities, and dates.
 5. **Always Test Offline/PWA Implications**: Ensure mutations work seamlessly with idempotency keys and don't break background sync mechanisms.
-6. **Mandatory Documentation Sync (CRITICAL RULE)**: Every time you add a new feature, modify existing logic, or change the UI, you MUST update `SYSTEM_ARCHITECTURE.md` at the end of your task to accurately reflect the new changes. Never finish a task leaving the documentation out of sync with the codebase.
+6. **Mobile Keyboard & Viewport Stability (Web/PWA)**: Screens with interactive typing workflows (such as `OrderSheetsPage`) enforce `height: 100dvh`, lock body overscroll (`overflow: hidden`, `overscroll-behavior: none`), and guarantee all `<input>` elements have a minimum font-size of `16px` (`text-[16px]` or `text-base`) to eliminate iOS Safari viewport auto-zooming and virtual keyboard layout jumps.
+7. **Smart Catalog Autocomplete in Notebook**: The notebook input supports live search autocomplete filtered strictly by `Item Name`. Selecting an item autofills its name without barcode or bonus attributes, while still permitting arbitrary freeform text entry.
+8. **Draft Line Bonus Configuration**: In `OrderSheetsPage`, order draft lines allow direct inline editing of pharmaceutical bonus quantities next to `StockBadge` (initialized from `product.bonus`), which is submitted alongside quantity in the batch order payload.
+9. **Mandatory Documentation Sync (CRITICAL RULE)**: Every time you add a new feature, modify existing logic, or change the UI, you MUST update `SYSTEM_ARCHITECTURE.md` at the end of your task to accurately reflect the new changes. Never finish a task leaving the documentation out of sync with the codebase.
 
 ---
 

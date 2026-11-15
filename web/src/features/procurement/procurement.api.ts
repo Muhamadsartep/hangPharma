@@ -18,6 +18,7 @@ export const purchaseRequestSchema = z.object({
   productBarcode: z.string(),
   productItemName: z.string(),
   productTradeName: z.string(),
+  productBonus: z.string().nullable().optional(),
   productStock: z.string(),
   quantity: z.string(),
   notes: z.string().nullable(),

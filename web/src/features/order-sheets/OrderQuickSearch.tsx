@@ -1,5 +1,5 @@
 import { Loader2, Plus, RotateCw, Search } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { StockBadge } from '../products/StockBadge'
@@ -29,7 +29,16 @@ export function OrderQuickSearch({
   const debounced = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS)
   const hasQuery = debounced.length > 0
   const search = useProductSearch('', '', '', hasQuery ? debounced : '', hasQuery)
-  const items = hasQuery ? search.items : []
+  // Filter STRICTLY by Item Name or Treatment Name (tradeName)
+  const items = useMemo(() => {
+    if (!hasQuery) return []
+    const term = debounced.toLowerCase()
+    return search.items.filter((product) => {
+      const matchItem = product.itemName?.toLowerCase().includes(term)
+      const matchTrade = product.tradeName?.toLowerCase().includes(term)
+      return Boolean(matchItem || matchTrade)
+    })
+  }, [hasQuery, debounced, search.items])
   const stale = query.trim() !== debounced || (hasQuery && search.status === 'loading')
 
   const listId = useId()
@@ -83,7 +92,7 @@ export function OrderQuickSearch({
           aria-controls={listId}
           aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
-          placeholder="Search..."
+          placeholder="Search by item name or treatment name..."
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="search"
@@ -91,7 +100,7 @@ export function OrderQuickSearch({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
-          className="block h-12 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-base outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 sm:text-sm"
+          className="block h-12 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-[16px] sm:text-base outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
         />
         {stale && hasQuery && (
           <Loader2 className="absolute end-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />

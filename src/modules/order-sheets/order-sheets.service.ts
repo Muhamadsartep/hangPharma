@@ -154,7 +154,6 @@ export async function createOrderSheet(tx: Tx, actor: Actor, input: CreateOrderS
   });
 
   const unitPrice = '0';
-  const lineTotal = new Prisma.Decimal(input.quantity).mul(new Prisma.Decimal(unitPrice));
 
   const created = await tx.orderSheet.create({
     data: {
@@ -162,7 +161,6 @@ export async function createOrderSheet(tx: Tx, actor: Actor, input: CreateOrderS
       quantity: input.quantity,
       unitPrice,
       stockSnapshot: product.stock,
-      lineTotal,
       notes: input.notes ?? null,
       createdBy: actor.id,
     },
@@ -217,14 +215,12 @@ export async function createOrderSheetBatch(tx: Tx, actor: Actor, input: CreateO
     const product = byId.get(item.productId);
     if (!product) throw new Error('unreachable: product snapshot missing');
     const unitPrice = '0';
-    const lineTotal = new Prisma.Decimal(item.quantity).mul(new Prisma.Decimal(unitPrice));
     return {
       id: randomUUID(),
       productId: item.productId,
       quantity: item.quantity,
       unitPrice,
       stockSnapshot: product.stock,
-      lineTotal,
       notes: item.notes ?? null,
       createdBy: actor.id,
     };

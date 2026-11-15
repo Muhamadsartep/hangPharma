@@ -12,7 +12,8 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { PageHeader } from '../components/PageHeader'
 import { toast } from '../components/toast.store'
 import { useAuthStore } from '../features/auth/auth.store'
@@ -24,7 +25,11 @@ import {
   updateNote,
   type Note,
 } from '../features/notes/notes.api'
+import { StockBadge } from '../features/products/StockBadge'
+import type { Product } from '../features/products/products.api'
+import { useProductSearch } from '../features/products/useProductSearch'
 import { listUsers, type StaffUser } from '../features/users/users.api'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ApiError, NetworkError } from '../lib/api'
 import { cn } from '../lib/cn'
 
@@ -57,6 +62,68 @@ export default function NotebookPage() {
   const [newText, setNewText] = useState('')
   const [creating, setCreating] = useState(false)
 
+  // Product Search Integration for Quick Add
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [selectedIndex, setSelectedIndex] = useState(-1)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const searchContainerRef = useRef<HTMLDivElement>(null)
+
+  const debouncedQuery = useDebouncedValue(newText.trim(), 200)
+  const hasSearchQuery = debouncedQuery.length > 0
+  const search = useProductSearch(hasSearchQuery ? debouncedQuery : '', '', '', '', hasSearchQuery)
+
+  // Filter strictly by Item Name
+  const matchingProducts = useMemo(() => {
+    if (!hasSearchQuery) return []
+    const term = debouncedQuery.toLowerCase()
+    return search.items.filter((p) => p.itemName && p.itemName.toLowerCase().includes(term))
+  }, [hasSearchQuery, debouncedQuery, search.items])
+
+  // Dismiss suggestions on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const selectProduct = (product: Product) => {
+    setNewText(product.itemName)
+    setShowSuggestions(false)
+    setSelectedIndex(-1)
+    inputRef.current?.focus()
+  }
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (showSuggestions && matchingProducts.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev < matchingProducts.length - 1 ? prev + 1 : 0))
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev > 0 ? prev - 1 : matchingProducts.length - 1))
+        return
+      }
+      const target = matchingProducts[selectedIndex]
+      if (e.key === 'Enter' && target) {
+        e.preventDefault()
+        selectProduct(target)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setShowSuggestions(false)
+        setSelectedIndex(-1)
+        return
+      }
+    }
+  }
+
   // Edit note state
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')
@@ -65,6 +132,7 @@ export default function NotebookPage() {
   // Action busy states
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null)
 
   // History accordion open/close
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -119,6 +187,8 @@ export default function NotebookPage() {
     if (!trimmed || creating) return
 
     setCreating(true)
+    setShowSuggestions(false)
+    setSelectedIndex(-1)
     try {
       const created = await createNote({ text: trimmed })
       setNotes((prev) => [created, ...prev])
@@ -255,17 +325,74 @@ export default function NotebookPage() {
         }
       />
 
-      {/* Quick Add Card */}
+      {/* Quick Add Card with Smart Product Search */}
       <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm">
         <form onSubmit={handleAddNote} className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            value={newText}
-            onChange={(e) => setNewText(e.target.value)}
-            placeholder="Write a note or checklist item..."
-            disabled={creating}
-            className="flex-1 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 disabled:opacity-60"
-          />
+          <div ref={searchContainerRef} className="relative flex-1">
+            <input
+              ref={inputRef}
+              type="text"
+              value={newText}
+              onChange={(e) => {
+                setNewText(e.target.value)
+                setShowSuggestions(true)
+                setSelectedIndex(-1)
+              }}
+              onFocus={() => {
+                if (newText.trim().length > 0) setShowSuggestions(true)
+              }}
+              onKeyDown={handleInputKeyDown}
+              placeholder="Write a note or search medicine..."
+              disabled={creating}
+              autoComplete="off"
+              className="w-full rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-[16px] sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 disabled:opacity-60"
+            />
+
+            {/* Smart Product Search Suggestions */}
+            {showSuggestions && hasSearchQuery && (
+              <div className="absolute start-0 end-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                {search.status === 'loading' && matchingProducts.length === 0 ? (
+                  <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-slate-400">
+                    <Loader2 className="size-3.5 animate-spin text-emerald-600" aria-hidden />
+                    <span>Searching products by name...</span>
+                  </div>
+                ) : matchingProducts.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-slate-400 italic">
+                    No matching medicine found. Press Add to save as normal note.
+                  </div>
+                ) : (
+                  <ul role="listbox" className="divide-y divide-slate-50">
+                    {matchingProducts.map((p, idx) => (
+                      <li
+                        key={p.id}
+                        role="option"
+                        aria-selected={idx === selectedIndex}
+                        onMouseDown={(e) => {
+                          e.preventDefault()
+                          selectProduct(p)
+                        }}
+                        className={cn(
+                          'flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition',
+                          idx === selectedIndex
+                            ? 'bg-emerald-50 text-emerald-950 font-medium'
+                            : 'hover:bg-slate-50 text-slate-800',
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium truncate">{p.itemName}</p>
+                          {p.tradeName && (
+                            <p className="text-xs text-slate-400 truncate">{p.tradeName}</p>
+                          )}
+                        </div>
+                        <StockBadge stock={p.stock} productId={p.id} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={creating || !newText.trim()}
@@ -403,7 +530,7 @@ export default function NotebookPage() {
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => void handleDelete(note.id)}
+                              onClick={() => setNoteToDelete(note)}
                               title="Delete note"
                               className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
                             >
@@ -504,7 +631,7 @@ export default function NotebookPage() {
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => void handleDelete(note.id)}
+                              onClick={() => setNoteToDelete(note)}
                               title="Delete note permanently"
                               className="inline-flex size-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
                             >
@@ -525,6 +652,29 @@ export default function NotebookPage() {
           </section>
         </div>
       )}
+
+      {/* Delete Note Confirmation Modal */}
+      <ConfirmModal
+        open={Boolean(noteToDelete)}
+        title="Delete Notebook Note?"
+        description={
+          noteToDelete ? (
+            <>
+              Are you sure you want to permanently delete this note{noteToDelete.text ? `: "${noteToDelete.text.slice(0, 80)}${noteToDelete.text.length > 80 ? '...' : ''}"` : ''}? This action cannot be undone.
+            </>
+          ) : undefined
+        }
+        confirmText="Delete Note"
+        variant="danger"
+        busy={Boolean(noteToDelete && deletingId === noteToDelete.id)}
+        onClose={() => setNoteToDelete(null)}
+        onConfirm={async () => {
+          if (noteToDelete) {
+            await handleDelete(noteToDelete.id)
+            setNoteToDelete(null)
+          }
+        }}
+      />
     </>
   )
 }

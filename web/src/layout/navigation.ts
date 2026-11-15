@@ -7,6 +7,7 @@ import {
   Truck,
   Warehouse,
   Users,
+  Database,
   type LucideIcon,
 } from 'lucide-react'
 import type { UserRole } from '../features/auth/auth.store'
@@ -31,6 +32,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/products', label: 'Products', icon: Pill, roles: ALL_ROLES, permission: 'ACCESS_PRODUCTS' },
   { to: '/reports', label: 'Reports', icon: BarChart3, roles: ALL_ROLES, permission: 'VIEW_REPORTS' },
   { to: '/users', label: 'Users', icon: Users, roles: ALL_ROLES, permission: 'MANAGE_USERS' },
+  { to: '/backups', label: 'Backups', icon: Database, roles: ['Admin'], end: true },
 ]
 
 /** Bottom navigation stops being usable past 5 targets on a 320px viewport. */

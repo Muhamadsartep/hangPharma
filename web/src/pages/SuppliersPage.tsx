@@ -1,5 +1,6 @@
 import { FileSpreadsheet, Loader2, Pencil, Plus, RotateCw, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { Modal } from '../components/Modal'
 import { PageHeader } from '../components/PageHeader'
 import { HasPermission } from '../features/auth/HasPermission'
@@ -45,6 +46,8 @@ export default function SuppliersPage() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deletingSupplier, setDeletingSupplier] = useState(false)
 
   const current = settled?.key === requestKey ? settled : null
   const items = current?.items ?? settled?.items ?? []
@@ -303,76 +306,49 @@ export default function SuppliersPage() {
         />
       </Modal>
 
-      <Modal open={dialog?.kind === 'delete'} title="Delete supplier" onClose={() => setDialog(null)}>
-        {dialog?.kind === 'delete' && (
-          <DeleteConfirm
-            supplier={dialog.supplier}
-            onCancel={() => setDialog(null)}
-            onDeleted={() => done(`${dialog.supplier.name} was deleted.`)}
-          />
-        )}
-      </Modal>
+      <ConfirmModal
+        open={dialog?.kind === 'delete'}
+        title="Delete Supplier?"
+        description={
+          dialog?.kind === 'delete' ? (
+            <div className="space-y-2">
+              <p>
+                Delete <span className="font-semibold text-slate-900">{dialog.supplier.name}</span>? It disappears from the supplier list and dropdowns. Existing purchase orders and their PDFs are not affected.
+              </p>
+              {deleteError && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                  {deleteError}
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
+        confirmText="Delete Supplier"
+        variant="danger"
+        busy={deletingSupplier}
+        onClose={() => {
+          setDeleteError(null)
+          setDeletingSupplier(false)
+          setDialog(null)
+        }}
+        onConfirm={async () => {
+          if (dialog?.kind !== 'delete') return
+          setDeletingSupplier(true)
+          setDeleteError(null)
+          try {
+            await deleteSupplier(dialog.supplier.id, dialog.supplier.version)
+            setDeletingSupplier(false)
+            done(`${dialog.supplier.name} was deleted.`)
+          } catch (err) {
+            setDeleteError(
+              err instanceof ApiError && err.code === 'VERSION_CONFLICT'
+                ? 'This supplier was changed by someone else. Close and try again.'
+                : errorText(err, 'Could not delete the supplier.'),
+            )
+            setDeletingSupplier(false)
+          }
+        }}
+      />
     </>
-  )
-}
-
-function DeleteConfirm({
-  supplier,
-  onCancel,
-  onDeleted,
-}: {
-  supplier: Supplier
-  onCancel: () => void
-  onDeleted: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const confirm = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await deleteSupplier(supplier.id, supplier.version)
-      onDeleted()
-    } catch (err) {
-      setError(
-        err instanceof ApiError && err.code === 'VERSION_CONFLICT'
-          ? 'This supplier was changed by someone else. Close and try again.'
-          : errorText(err, 'Could not delete the supplier.'),
-      )
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-4 px-4 py-4">
-      <p className="text-sm text-slate-700">
-        Delete <span className="font-semibold">{supplier.name}</span>? It disappears from the supplier list and
-        dropdowns. Existing purchase orders and their PDFs are not affected.
-      </p>
-      {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="h-11 flex-1 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void confirm()}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-        >
-          {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
-          Delete
-        </button>
-      </div>
-    </div>
   )
 }
