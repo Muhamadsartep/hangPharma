@@ -21,6 +21,7 @@ const orderSheetSelect = {
   unitPrice: true,
   stockSnapshot: true,
   lineTotal: true,
+  poNumber: true,
   status: true,
   notes: true,
   invoiceId: true,
@@ -58,6 +59,7 @@ const serializeOrderSheet = (row: RawOrderSheetRow) => ({
   unitPrice: row.unitPrice.toFixed(2),
   stockSnapshot: row.stockSnapshot.toFixed(2),
   lineTotal: row.lineTotal.toFixed(2),
+  poNumber: row.poNumber,
   status: row.status,
   notes: row.notes,
   invoiceId: row.invoiceId,
@@ -156,13 +158,19 @@ export async function createOrderSheet(tx: Tx, actor: Actor, input: CreateOrderS
   });
 
   const unitPrice = '0';
+  const id = randomUUID();
+  const lineTotal = new Prisma.Decimal(input.quantity).mul(new Prisma.Decimal(unitPrice)).toFixed(2);
+  const poNumber = `PO-${id}`;
 
   const created = await tx.orderSheet.create({
     data: {
+      id,
       productId: input.productId,
       quantity: input.quantity,
       unitPrice,
       stockSnapshot: product.stock,
+      lineTotal,
+      poNumber,
       notes: input.notes ?? null,
       createdBy: actor.id,
     },
@@ -217,12 +225,17 @@ export async function createOrderSheetBatch(tx: Tx, actor: Actor, input: CreateO
     const product = byId.get(item.productId);
     if (!product) throw new Error('unreachable: product snapshot missing');
     const unitPrice = '0';
+    const id = randomUUID();
+    const lineTotal = new Prisma.Decimal(item.quantity).mul(new Prisma.Decimal(unitPrice)).toFixed(2);
+    const poNumber = `PO-${id}`;
     return {
-      id: randomUUID(),
+      id,
       productId: item.productId,
       quantity: item.quantity,
       unitPrice,
       stockSnapshot: product.stock,
+      lineTotal,
+      poNumber,
       notes: item.notes ?? null,
       createdBy: actor.id,
     };
