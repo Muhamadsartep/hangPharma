@@ -39,25 +39,150 @@ const catalogKey = (row: { barcode?: string | null; itemName: string; tradeName?
   `${row.barcode ?? ''}\u0000${row.itemName}\u0000${row.tradeName ?? ''}`;
 
 export async function listProducts(query: ListProductsQuery) {
-  const andFilters: Prisma.ProductWhereInput[] = [{ deletedAt: null }];
-  if (query.q) {
-    const compact = query.q.replace(/\s+/g, '');
-    const barcodeish = /^[A-Za-z0-9._-]+$/.test(compact);
-    andFilters.push({
-      OR: [
-        { itemName: { contains: query.q, mode: 'insensitive' } },
-        { tradeName: { contains: query.q, mode: 'insensitive' } },
-        ...(barcodeish ? [{ barcode: { startsWith: compact, mode: 'insensitive' as const } }] : []),
-      ],
-    });
-  }
-  if (query.itemName) andFilters.push({ itemName: { contains: query.itemName, mode: 'insensitive' } });
-  if (query.tradeName) andFilters.push({ tradeName: { contains: query.tradeName, mode: 'insensitive' } });
-  if (query.barcode) andFilters.push({ barcode: query.barcode });
-
   const page = Math.max(1, query.page ?? 1);
   const limit = Math.max(1, Math.min(100, query.limit ?? 25));
   const skip = (page - 1) * limit;
+
+  // When generic search 'q' is provided, use optimized raw SQL with multi-word tokenization,
+  // pg_trgm fuzzy matching, and strict relevance ranking prioritizing trade_name over item_name.
+  if (query.q) {
+    const trimmedQ = query.q.trim();
+    const tokens = trimmedQ.split(/\s+/).filter(Boolean);
+    const compact = trimmedQ.replace(/\s+/g, '');
+    const barcodeish = /^[A-Za-z0-9._-]+$/.test(compact);
+
+    const prefixPattern = `${trimmedQ}%`;
+    const barcodePattern = `${compact}%`;
+
+    const tradeTokenClauses = tokens.map((t) => Prisma.sql`trade_name ILIKE ${`%${t}%`}`);
+    const itemTokenClauses = tokens.map((t) => Prisma.sql`item_name ILIKE ${`%${t}%`}`);
+    const combinedTokenClauses = tokens.map(
+      (t) => Prisma.sql`(coalesce(trade_name, '') || ' ' || item_name) ILIKE ${`%${t}%`}`
+    );
+
+    const tradeTokensAnd = tradeTokenClauses.length > 0 ? Prisma.join(tradeTokenClauses, ' AND ') : Prisma.sql`TRUE`;
+    const itemTokensAnd = itemTokenClauses.length > 0 ? Prisma.join(itemTokenClauses, ' AND ') : Prisma.sql`TRUE`;
+    const combinedTokensAnd = combinedTokenClauses.length > 0 ? Prisma.join(combinedTokenClauses, ' AND ') : Prisma.sql`TRUE`;
+
+    const barcodeCondition = barcodeish
+      ? Prisma.sql`(barcode IS NOT NULL AND (barcode = ${trimmedQ} OR barcode ILIKE ${barcodePattern}))`
+      : Prisma.sql`(barcode IS NOT NULL AND barcode = ${trimmedQ})`;
+
+    const extraFilters: Prisma.Sql[] = [];
+    if (query.itemName) extraFilters.push(Prisma.sql`item_name ILIKE ${`%${query.itemName}%`}`);
+    if (query.tradeName) extraFilters.push(Prisma.sql`trade_name ILIKE ${`%${query.tradeName}%`}`);
+    if (query.barcode) extraFilters.push(Prisma.sql`barcode = ${query.barcode}`);
+    const extraFilterClause = extraFilters.length > 0 ? Prisma.sql`AND ${Prisma.join(extraFilters, ' AND ')}` : Prisma.empty;
+
+    const rows = await prisma.$queryRaw<
+      {
+        id: string;
+        barcode: string | null;
+        itemName: string;
+        tradeName: string | null;
+        bonus: string | null;
+        stock: Prisma.Decimal | string | number;
+        version: number;
+        hasIssue: boolean;
+        createdAt: Date;
+        updatedAt: Date;
+        fullCount: bigint | number;
+      }[]
+    >`
+      WITH ranked AS (
+        SELECT
+          id,
+          barcode,
+          item_name AS "itemName",
+          trade_name AS "tradeName",
+          bonus,
+          stock,
+          version,
+          has_issue AS "hasIssue",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt",
+          similarity(coalesce(trade_name, ''), ${trimmedQ}) AS trade_sim,
+          similarity(coalesce(item_name, ''), ${trimmedQ}) AS item_sim,
+          CASE
+            -- Tier 1 (Highest): Exact barcode match
+            WHEN barcode IS NOT NULL AND barcode = ${trimmedQ} THEN 1
+            ${barcodeish ? Prisma.sql`WHEN barcode IS NOT NULL AND barcode ILIKE ${barcodePattern} THEN 1.5` : Prisma.empty}
+
+            -- Tier 2: trade_name starts with q (ILIKE 'q%') or exact match
+            WHEN trade_name ILIKE ${prefixPattern} OR lower(trade_name) = lower(${trimmedQ}) THEN 2
+
+            -- Tier 3: trade_name contains all search tokens (any order)
+            WHEN (${tradeTokensAnd}) THEN 3
+
+            -- Tier 4: trade_name fuzzy match via pg_trgm (similarity > 0.25)
+            WHEN trade_name IS NOT NULL AND (similarity(trade_name, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, trade_name) > 0.35) THEN 4
+
+            -- Tier 5 (Fallback): item_name contains all tokens or fuzzy matches
+            WHEN (${itemTokensAnd}) THEN 5
+            WHEN item_name IS NOT NULL AND (similarity(item_name, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, item_name) > 0.35) THEN 5.5
+            WHEN (${combinedTokensAnd}) THEN 6
+
+            ELSE 7
+          END AS rank_tier
+        FROM products
+        WHERE deleted_at IS NULL
+          AND (
+            ${barcodeCondition}
+            OR trade_name ILIKE ${prefixPattern}
+            OR (${tradeTokensAnd})
+            OR (trade_name IS NOT NULL AND (similarity(trade_name, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, trade_name) > 0.35))
+            OR (${itemTokensAnd})
+            OR (item_name IS NOT NULL AND (similarity(item_name, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, item_name) > 0.35))
+            OR (${combinedTokensAnd})
+          )
+          ${extraFilterClause}
+      )
+      SELECT
+        id,
+        barcode,
+        "itemName",
+        "tradeName",
+        bonus,
+        stock,
+        version,
+        "hasIssue",
+        "createdAt",
+        "updatedAt",
+        count(*) OVER() AS "fullCount"
+      FROM ranked
+      ORDER BY
+        rank_tier ASC,
+        greatest(trade_sim, word_similarity(${trimmedQ}, coalesce("tradeName", ''))) DESC,
+        trade_sim DESC,
+        item_sim DESC,
+        "createdAt" DESC,
+        id DESC
+      LIMIT ${limit}
+      OFFSET ${skip}
+    `;
+
+    const first = rows[0];
+    const total = first ? Number(first.fullCount) : 0;
+    const items = rows.map((r) => ({
+      id: r.id,
+      barcode: r.barcode,
+      itemName: r.itemName,
+      tradeName: r.tradeName,
+      bonus: r.bonus,
+      stock: new Prisma.Decimal(r.stock).toFixed(2),
+      version: r.version,
+      hasIssue: r.hasIssue,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
+
+    return toPaginatedResponse(items, total, page, limit);
+  }
+
+  const andFilters: Prisma.ProductWhereInput[] = [{ deletedAt: null }];
+  if (query.itemName) andFilters.push({ itemName: { contains: query.itemName, mode: 'insensitive' } });
+  if (query.tradeName) andFilters.push({ tradeName: { contains: query.tradeName, mode: 'insensitive' } });
+  if (query.barcode) andFilters.push({ barcode: query.barcode });
 
   const where: Prisma.ProductWhereInput = { AND: andFilters };
 

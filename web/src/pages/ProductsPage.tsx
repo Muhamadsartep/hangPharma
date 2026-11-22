@@ -1,4 +1,4 @@
-import { FileSpreadsheet, Filter, Loader2, Pencil, Plus, RotateCw, Search } from 'lucide-react'
+import { FileSpreadsheet, Loader2, Pencil, Plus, RotateCw, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
@@ -13,7 +13,6 @@ import { invalidateProductSearchCache } from '../features/products/useProductSea
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { usePaginationLimit } from '../hooks/usePaginationLimit'
 import { ApiError, NetworkError } from '../lib/api'
-import { cn } from '../lib/cn'
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -37,12 +36,8 @@ export default function ProductsPage() {
   const isManager = useHasRole(MANAGER_ROLES)
   const limit = usePaginationLimit()
 
-  const [itemName, setItemName] = useState('')
-  const [tradeName, setTradeName] = useState('')
-  const [barcode, setBarcode] = useState('')
-  const debouncedItem = useDebouncedValue(itemName.trim(), SEARCH_DEBOUNCE_MS)
-  const debouncedTrade = useDebouncedValue(tradeName.trim(), SEARCH_DEBOUNCE_MS)
-  const debouncedBarcode = useDebouncedValue(barcode.trim(), SEARCH_DEBOUNCE_MS)
+  const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), SEARCH_DEBOUNCE_MS)
 
   const [reloadToken, setReloadToken] = useState(0)
 
@@ -50,7 +45,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1)
 
   // Reset pagination when search query, reload token, or limit changes
-  const searchKey = `${reloadToken}:${limit}:${debouncedItem}\u0000${debouncedTrade}\u0000${debouncedBarcode}`
+  const searchKey = `${reloadToken}:${limit}:${debouncedSearch}`
   const [lastSearchKey, setLastSearchKey] = useState(searchKey)
   if (lastSearchKey !== searchKey) {
     setLastSearchKey(searchKey)
@@ -64,12 +59,8 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  // Mobile collapsible filter panel (always open on desktop via CSS)
-  const [isSearchExpanded, setIsSearchExpanded] = useState(false)
 
-  const stale =
-    itemName.trim() !== debouncedItem || tradeName.trim() !== debouncedTrade || barcode.trim() !== debouncedBarcode
-  const hasActiveFilter = !!(itemName || tradeName || barcode)
+  const stale = searchQuery.trim() !== debouncedSearch
   const current = settled?.key === requestKey ? settled : null
   const items = current?.items ?? settled?.items ?? []
   const total = current?.total ?? settled?.total ?? 0
@@ -81,9 +72,7 @@ export default function ProductsPage() {
     const key = requestKey
     searchProducts(
       {
-        ...(debouncedItem ? { itemName: debouncedItem } : {}),
-        ...(debouncedTrade ? { tradeName: debouncedTrade } : {}),
-        ...(debouncedBarcode ? { barcode: debouncedBarcode } : {}),
+        ...(debouncedSearch ? { q: debouncedSearch } : {}),
       },
       { page, limit, signal: controller.signal },
     )
@@ -102,7 +91,7 @@ export default function ProductsPage() {
         setSettled({ key, items: [], total: 0, page, totalPages: 0, error: fetchError(err) })
       })
     return () => controller.abort()
-  }, [requestKey, debouncedItem, debouncedTrade, debouncedBarcode, page, limit])
+  }, [requestKey, debouncedSearch, page, limit])
 
   const startItem = total === 0 ? 0 : (page - 1) * limit + 1
   const endItem = Math.min(page * limit, total)
@@ -123,21 +112,6 @@ export default function ProductsPage() {
         title="Products"
         actions={
           <div className="flex items-center gap-2">
-            {/* Filter toggle — icon-only on mobile, hidden on desktop (always-on there) */}
-            <button
-              type="button"
-              onClick={() => setIsSearchExpanded((v) => !v)}
-              aria-label={isSearchExpanded ? 'Hide filters' : 'Show filters'}
-              aria-expanded={isSearchExpanded}
-              className={cn(
-                'inline-flex items-center justify-center p-2 rounded-full transition-colors sm:hidden',
-                hasActiveFilter || isSearchExpanded
-                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600',
-              )}
-            >
-              <Filter className="size-4" aria-hidden />
-            </button>
             {isManager && (
               <button
                 type="button"
@@ -164,96 +138,32 @@ export default function ProductsPage() {
         }
       />
 
-      {/* Search Filters:
-          - Mobile: hidden by default, revealed by toggle button above
-          - Desktop (sm:): always visible, full card style
-      */}
-      {/* Mobile collapsible panel */}
-      {isSearchExpanded && (
-        <div className="mb-4 sm:hidden rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-          <div className="grid gap-2.5">
-            <label className="relative block">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Item name</span>
-              <Search className="pointer-events-none absolute start-3 bottom-2 size-3.5 text-slate-400" aria-hidden />
-              <input
-                type="search"
-                value={itemName}
-                onChange={(e) => setItemName(e.target.value)}
-                placeholder="Search..."
-                autoComplete="off"
-                className="block h-8 w-full rounded-lg border border-slate-200/80 bg-white ps-8 pe-2.5 text-xs outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
-              />
-            </label>
-            <label className="relative block">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Trade name</span>
-              <Search className="pointer-events-none absolute start-3 bottom-2 size-3.5 text-slate-400" aria-hidden />
-              <input
-                type="search"
-                value={tradeName}
-                onChange={(e) => setTradeName(e.target.value)}
-                placeholder="Search..."
-                autoComplete="off"
-                className="block h-8 w-full rounded-lg border border-slate-200/80 bg-white ps-8 pe-2.5 text-xs outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
-              />
-            </label>
-            <label className="relative block">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Barcode</span>
-              <Search className="pointer-events-none absolute start-3 bottom-2 size-3.5 text-slate-400" aria-hidden />
-              <input
-                type="search"
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                placeholder="Barcode..."
-                autoComplete="off"
-                spellCheck={false}
-                className="block h-8 w-full rounded-lg border border-slate-200/80 bg-white ps-8 pe-2.5 text-xs outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
-              />
-            </label>
-          </div>
-        </div>
-      )}
-
-      {/* Desktop always-visible filter card */}
-      <div className="mb-4 hidden sm:block rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="relative block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">Item name</span>
-            <Search className="pointer-events-none absolute start-3.5 bottom-3 size-4 text-slate-400" aria-hidden />
-            <input
-              type="search"
-              value={itemName}
-              onChange={(e) => setItemName(e.target.value)}
-              placeholder="Search..."
-              autoComplete="off"
-              className="block h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-9 pe-3 text-sm outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </label>
-          <label className="relative block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">Trade name</span>
-            <Search className="pointer-events-none absolute start-3.5 bottom-3 size-4 text-slate-400" aria-hidden />
-            <input
-              type="search"
-              value={tradeName}
-              onChange={(e) => setTradeName(e.target.value)}
-              placeholder="Search..."
-              autoComplete="off"
-              className="block h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-9 pe-3 text-sm outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </label>
-          <label className="relative block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">Barcode</span>
-            <Search className="pointer-events-none absolute start-3.5 bottom-3 size-4 text-slate-400" aria-hidden />
-            <input
-              type="search"
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Barcode..."
-              autoComplete="off"
-              spellCheck={false}
-              className="block h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-9 pe-3 text-sm outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </label>
-        </div>
+      {/* Unified Smart Search Bar */}
+      <div className="relative mb-4">
+        <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search by trade name, item name, or barcode..."
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          className="block h-11 w-full rounded-2xl border border-slate-200/80 bg-white ps-10 pe-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 shadow-xs"
+        />
+        {stale && (
+          <Loader2 className="absolute end-9 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
+        )}
+        {searchQuery ? (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear search"
+            className="absolute end-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition"
+          >
+            <X className="size-4" />
+          </button>
+        ) : null}
       </div>
 
       {notice && (
@@ -274,21 +184,35 @@ export default function ProductsPage() {
           </button>
         </div>
       ) : total === 0 && status === 'success' && !stale ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-sm text-slate-500">
-          <p className="mb-3">
-            {debouncedItem || debouncedTrade || debouncedBarcode
-              ? 'No products match'
-              : 'No products'}
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center text-sm text-slate-500 shadow-2xs">
+          <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 mb-3">
+            <Search className="size-5" />
+          </div>
+          <p className="font-semibold text-slate-800">
+            {debouncedSearch ? `No products match "${debouncedSearch}"` : 'No products'}
           </p>
-          {isManager && !debouncedItem && !debouncedTrade && !debouncedBarcode && (
+          <p className="mt-1 text-xs text-slate-400">
+            {debouncedSearch
+              ? 'Try searching with different keywords, check for typos, or clear the search filter.'
+              : 'Add your first product to get started.'}
+          </p>
+          {debouncedSearch ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+            >
+              <X className="size-3.5 text-slate-400" /> Clear search
+            </button>
+          ) : isManager ? (
             <button
               type="button"
               onClick={() => setAddModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
             >
               <Plus className="size-4" /> Add Product
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
         <>
@@ -310,9 +234,16 @@ export default function ProductsPage() {
                 <div key={p.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm flex flex-col gap-2.5 transition active:bg-slate-50/50">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-semibold text-slate-900 text-sm leading-snug">{p.itemName}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5 truncate">
-                        {[p.tradeName, p.barcode].filter(Boolean).join(' · ')}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="font-semibold text-slate-900 text-sm leading-snug">{p.itemName}</h3>
+                        {p.tradeName && (
+                          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/80">
+                            {p.tradeName}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 truncate">
+                        {p.barcode ? `Barcode: ${p.barcode}` : 'No barcode'}
                       </p>
                     </div>
                     <div className="shrink-0">
@@ -381,7 +312,15 @@ export default function ProductsPage() {
                         <td className="px-4 py-3 font-medium text-slate-900">
                           {p.itemName}
                         </td>
-                        <td className="px-4 py-3 text-slate-700">{p.tradeName || '—'}</td>
+                        <td className="px-4 py-3">
+                          {p.tradeName ? (
+                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/70">
+                              {p.tradeName}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-600">{p.barcode || '—'}</td>
                         <td className="px-4 py-3 text-sm text-slate-700">
                           <InlineBonusEdit

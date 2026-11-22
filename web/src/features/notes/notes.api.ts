@@ -30,11 +30,12 @@ export interface UpdateNoteInput {
 }
 
 export function listNotes(
-  opts: { userId?: string; isCompleted?: boolean; signal?: AbortSignal } = {},
+  opts: { userId?: string; isCompleted?: boolean; q?: string; signal?: AbortSignal } = {},
 ): Promise<Note[]> {
   const params = new URLSearchParams()
   if (opts.userId) params.set('userId', opts.userId)
   if (opts.isCompleted !== undefined) params.set('isCompleted', String(opts.isCompleted))
+  if (opts.q) params.set('q', opts.q)
   const qs = params.toString() ? `?${params.toString()}` : ''
   return apiJson(`/notes${qs}`, z.array(noteSchema), { signal: opts.signal })
 }
