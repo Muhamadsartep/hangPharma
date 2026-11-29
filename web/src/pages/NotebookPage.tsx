@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { PageHeader } from '../components/PageHeader'
+import { SearchInput } from '../components/SearchInput'
 import { toast } from '../components/toast.store'
 import { useAuthStore } from '../features/auth/auth.store'
 import { usePermissions } from '../features/auth/usePermissions'
@@ -26,13 +27,15 @@ import {
   updateNote,
   type Note,
 } from '../features/notes/notes.api'
-import { StockBadge } from '../features/products/StockBadge'
+import { ProductSuggestionDropdown } from '../features/products/ProductSuggestionDropdown'
 import type { Product } from '../features/products/products.api'
 import { useProductSearch } from '../features/products/useProductSearch'
 import { listUsers, type StaffUser } from '../features/users/users.api'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ApiError, NetworkError } from '../lib/api'
 import { cn } from '../lib/cn'
+
+const SEARCH_DEBOUNCE_MS = 200
 
 const errorText = (err: unknown, fallback: string): string =>
   err instanceof NetworkError ? 'Offline: this action needs a connection.' : err instanceof ApiError ? err.message : fallback
@@ -59,31 +62,26 @@ export default function NotebookPage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
-  // Search notes state (with 250ms debounce)
+  // Search notes state (matching Order Page 200ms debounce)
   const [searchQuery, setSearchQuery] = useState('')
-  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250)
-  const staleSearch = searchQuery.trim() !== debouncedSearch
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), SEARCH_DEBOUNCE_MS)
+  const staleSearch = searchQuery.trim() !== debouncedSearch || (loading && Boolean(debouncedSearch))
 
   // Quick add state
   const [newText, setNewText] = useState('')
   const [creating, setCreating] = useState(false)
 
-  // Product Search Integration for Quick Add
+  // Product Search Integration for Quick Add (matching OrderQuickSearch ?q= behavior)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const searchContainerRef = useRef<HTMLDivElement>(null)
 
-  const debouncedQuery = useDebouncedValue(newText.trim(), 200)
+  const debouncedQuery = useDebouncedValue(newText.trim(), SEARCH_DEBOUNCE_MS)
   const hasSearchQuery = debouncedQuery.length > 0
-  const search = useProductSearch(hasSearchQuery ? debouncedQuery : '', '', '', '', hasSearchQuery)
-
-  // Filter strictly by Item Name
-  const matchingProducts = useMemo(() => {
-    if (!hasSearchQuery) return []
-    const term = debouncedQuery.toLowerCase()
-    return search.items.filter((p) => p.itemName && p.itemName.toLowerCase().includes(term))
-  }, [hasSearchQuery, debouncedQuery, search.items])
+  const search = useProductSearch('', '', '', hasSearchQuery ? debouncedQuery : '', hasSearchQuery)
+  const matchingProducts = useMemo(() => (hasSearchQuery ? search.items : []), [hasSearchQuery, search.items])
+  const staleProductSearch = newText.trim() !== debouncedQuery || (hasSearchQuery && search.status === 'loading')
 
   // Dismiss suggestions on outside click
   useEffect(() => {
@@ -334,9 +332,10 @@ export default function NotebookPage() {
       />
 
       {/* Quick Add Card with Smart Product Search */}
-      <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm">
+      <section className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm">
         <form onSubmit={handleAddNote} className="flex flex-col sm:flex-row gap-2.5">
           <div ref={searchContainerRef} className="relative flex-1">
+            <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input
               ref={inputRef}
               type="text"
@@ -353,58 +352,32 @@ export default function NotebookPage() {
               placeholder="Write a note or search medicine..."
               disabled={creating}
               autoComplete="off"
-              className="w-full rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-[16px] sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 disabled:opacity-60"
+              spellCheck={false}
+              className="block h-11 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-[16px] sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60"
             />
+            {staleProductSearch && showSuggestions && hasSearchQuery && (
+              <Loader2 className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
+            )}
 
             {/* Smart Product Search Suggestions */}
             {showSuggestions && hasSearchQuery && (
-              <div className="absolute start-0 end-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                {search.status === 'loading' && matchingProducts.length === 0 ? (
-                  <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-slate-400">
-                    <Loader2 className="size-3.5 animate-spin text-emerald-600" aria-hidden />
-                    <span>Searching products by name...</span>
-                  </div>
-                ) : matchingProducts.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-slate-400 italic">
-                    No matching medicine found. Press Add to save as normal note.
-                  </div>
-                ) : (
-                  <ul role="listbox" className="divide-y divide-slate-50">
-                    {matchingProducts.map((p, idx) => (
-                      <li
-                        key={p.id}
-                        role="option"
-                        aria-selected={idx === selectedIndex}
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          selectProduct(p)
-                        }}
-                        className={cn(
-                          'flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition',
-                          idx === selectedIndex
-                            ? 'bg-emerald-50 text-emerald-950 font-medium'
-                            : 'hover:bg-slate-50 text-slate-800',
-                        )}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium truncate">{p.itemName}</p>
-                          {p.tradeName && (
-                            <p className="text-xs text-slate-400 truncate">{p.tradeName}</p>
-                          )}
-                        </div>
-                        <StockBadge stock={p.stock} productId={p.id} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <ProductSuggestionDropdown
+                items={matchingProducts}
+                status={search.status}
+                error={search.error}
+                stale={staleProductSearch}
+                selectedIndex={selectedIndex}
+                onSelect={selectProduct}
+                onRetry={search.reload}
+                emptyText="No matching medicine found. Press Add to save as normal note."
+              />
             )}
           </div>
 
           <button
             type="submit"
             disabled={creating || !newText.trim()}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 transition shadow-xs disabled:opacity-50 shrink-0"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 transition shadow-xs disabled:opacity-50 shrink-0"
           >
             {creating ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
             Add
@@ -412,32 +385,15 @@ export default function NotebookPage() {
         </form>
       </section>
 
-      {/* Minimalist Search Bar */}
-      <div className="relative mb-6">
-        <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
-        <input
-          type="search"
+      {/* Search Bar (matching Order Page style & behavior) */}
+      <div className="mb-5 rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-3.5 shadow-sm">
+        <SearchInput
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search notes..."
-          autoComplete="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          className="block h-10 w-full rounded-xl border border-slate-200/80 bg-white ps-10 pe-10 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 shadow-2xs"
+          onChange={setSearchQuery}
+          loading={staleSearch}
+          placeholder="Search notes by keyword or phrase..."
+          ariaLabel="Search notes"
         />
-        {staleSearch && (
-          <Loader2 className="absolute end-9 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
-        )}
-        {searchQuery ? (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            aria-label="Clear search"
-            className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition"
-          >
-            <X className="size-4" />
-          </button>
-        ) : null}
       </div>
 
       {/* Loading & Error States */}

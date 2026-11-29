@@ -82,7 +82,7 @@ export async function listNotes(actor: Actor, query: ListNotesQuery) {
             WHEN (${bodyTokensAnd}) THEN 3
 
             -- Tier 4: Fuzzy match via pg_trgm (similarity / word_similarity)
-            WHEN (similarity(n.text, ${trimmedQ}) > 0.2 OR word_similarity(${trimmedQ}, n.text) > 0.3) THEN 4
+            WHEN (similarity(n.text, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, n.text) > 0.35) THEN 4
 
             ELSE 5
           END AS rank_tier
@@ -92,7 +92,7 @@ export async function listNotes(actor: Actor, query: ListNotesQuery) {
           (
             n.text ILIKE ${prefixPattern}
             OR (${bodyTokensAnd})
-            OR (similarity(n.text, ${trimmedQ}) > 0.2 OR word_similarity(${trimmedQ}, n.text) > 0.3)
+            OR (similarity(n.text, ${trimmedQ}) > 0.25 OR word_similarity(${trimmedQ}, n.text) > 0.35)
           )
           ${extraFilterClause}
       )

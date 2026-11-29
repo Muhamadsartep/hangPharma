@@ -33,7 +33,12 @@ export const updateSpecialOrderSchema = z.strictObject({
 
 export const listSpecialOrdersQuerySchema = z.strictObject({
   status: specialOrderStatusSchema.optional(),
-  q: z.string().trim().max(255).optional(),
+  q: z
+    .string()
+    .trim()
+    .max(255)
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined)),
 });
 
 export type CreateSpecialOrderInput = z.infer<typeof createSpecialOrderSchema>;

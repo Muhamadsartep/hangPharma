@@ -12,11 +12,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { PageHeader } from '../components/PageHeader'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmModal } from '../components/ConfirmModal'
+import { PageHeader } from '../components/PageHeader'
+import { SearchInput } from '../components/SearchInput'
 import { toast } from '../components/toast.store'
 import { usePermissions } from '../features/auth/usePermissions'
+import { ProductSuggestionDropdown } from '../features/products/ProductSuggestionDropdown'
+import type { Product } from '../features/products/products.api'
+import { useProductSearch } from '../features/products/useProductSearch'
 import {
   createSpecialOrder,
   deleteSpecialOrder,
@@ -26,8 +30,11 @@ import {
   type SpecialOrder,
   type SpecialOrderStatus,
 } from '../features/special-orders/special-orders.api'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ApiError, NetworkError } from '../lib/api'
 import { cn } from '../lib/cn'
+
+const SEARCH_DEBOUNCE_MS = 200
 
 interface StatusMeta {
   label: string
@@ -72,14 +79,79 @@ export default function SpecialOrdersPage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
-  // Search filter
+  // Search filter (matching Order Page 200ms debounce + backend ?q=)
   const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), SEARCH_DEBOUNCE_MS)
+  const staleSearch = searchQuery.trim() !== debouncedSearch || (loading && Boolean(debouncedSearch))
 
-  // Quick Add State
+  // Quick Add State & Catalog Product Suggestions
   const [newItemName, setNewItemName] = useState('')
   const [newNotes, setNewNotes] = useState('')
   const [showNotesField, setShowNotesField] = useState(false)
   const [submittingAdd, setSubmittingAdd] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [selectedIndex, setSelectedIndex] = useState(-1)
+  const quickAddInputRef = useRef<HTMLInputElement>(null)
+  const quickAddContainerRef = useRef<HTMLDivElement>(null)
+
+  const debouncedQuickAddQuery = useDebouncedValue(newItemName.trim(), SEARCH_DEBOUNCE_MS)
+  const hasQuickAddQuery = debouncedQuickAddQuery.length > 0
+  const productSearch = useProductSearch(
+    '',
+    '',
+    '',
+    hasQuickAddQuery ? debouncedQuickAddQuery : '',
+    hasQuickAddQuery && showSuggestions,
+  )
+  const matchingProducts = useMemo(
+    () => (hasQuickAddQuery ? productSearch.items : []),
+    [hasQuickAddQuery, productSearch.items],
+  )
+  const staleProductSearch =
+    newItemName.trim() !== debouncedQuickAddQuery || (hasQuickAddQuery && productSearch.status === 'loading')
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (quickAddContainerRef.current && !quickAddContainerRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const selectSuggestedProduct = (product: Product) => {
+    setNewItemName(product.itemName)
+    setShowSuggestions(false)
+    setSelectedIndex(-1)
+    quickAddInputRef.current?.focus()
+  }
+
+  const handleQuickAddKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (showSuggestions && matchingProducts.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev < matchingProducts.length - 1 ? prev + 1 : 0))
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev > 0 ? prev - 1 : matchingProducts.length - 1))
+        return
+      }
+      const target = matchingProducts[selectedIndex]
+      if (e.key === 'Enter' && target) {
+        e.preventDefault()
+        selectSuggestedProduct(target)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setShowSuggestions(false)
+        setSelectedIndex(-1)
+      }
+    }
+  }
 
   // Item Action Loading State
   const [busyItemId, setBusyItemId] = useState<string | null>(null)
@@ -92,21 +164,22 @@ export default function SpecialOrdersPage() {
   // Delete Confirm Modal State
   const [itemToDelete, setItemToDelete] = useState<SpecialOrder | null>(null)
 
-  // Load items
+  // Load items from backend (with AbortController + ?q= search)
   useEffect(() => {
-    let isMounted = true
+    const controller = new AbortController()
     setLoading(true)
     setError(null)
 
-    listSpecialOrders()
+    listSpecialOrders({
+      q: debouncedSearch || undefined,
+      signal: controller.signal,
+    })
       .then((data) => {
-        if (isMounted) {
-          setItems(data)
-          setLoading(false)
-        }
+        setItems(data)
+        setLoading(false)
       })
       .catch((err: unknown) => {
-        if (!isMounted) return
+        if (controller.signal.aborted) return
         setLoading(false)
         if (err instanceof NetworkError) {
           setError('Offline: unable to fetch rare items tracker.')
@@ -117,21 +190,8 @@ export default function SpecialOrdersPage() {
         }
       })
 
-    return () => {
-      isMounted = false
-    }
-  }, [reloadToken])
-
-  // Filter items by search query
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (item) =>
-        item.itemName.toLowerCase().includes(q) ||
-        (item.notes && item.notes.toLowerCase().includes(q)),
-    )
-  }, [items, searchQuery])
+    return () => controller.abort()
+  }, [reloadToken, debouncedSearch])
 
   // Quick Add Item
   const handleQuickAdd = async (e: React.FormEvent) => {
@@ -139,6 +199,8 @@ export default function SpecialOrdersPage() {
     const trimmed = newItemName.trim()
     if (!trimmed || submittingAdd) return
 
+    setShowSuggestions(false)
+    setSelectedIndex(-1)
     setSubmittingAdd(true)
     try {
       const created = await createSpecialOrder({
@@ -234,27 +296,55 @@ export default function SpecialOrdersPage() {
         }
       />
 
-      {/* Quick Add Bar & Search Bar (Kept intact) */}
+      {/* Quick Add Bar & Search Bar */}
       <div className="mb-5 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm space-y-3">
         <form onSubmit={handleQuickAdd} className="space-y-2.5">
           <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
+            <div ref={quickAddContainerRef} className="relative flex-1">
+              <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
               <input
+                ref={quickAddInputRef}
                 type="text"
                 value={newItemName}
-                onChange={(e) => setNewItemName(e.target.value)}
-                placeholder="Enter hard-to-find item or medicine name..."
+                onChange={(e) => {
+                  setNewItemName(e.target.value)
+                  setShowSuggestions(true)
+                  setSelectedIndex(-1)
+                }}
+                onFocus={() => {
+                  if (newItemName.trim().length > 0) setShowSuggestions(true)
+                }}
+                onKeyDown={handleQuickAddKeyDown}
+                placeholder="Enter hard-to-find item or search catalog..."
                 required
+                autoComplete="off"
+                spellCheck={false}
                 disabled={submittingAdd}
-                className="w-full h-10 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3.5 text-[16px] sm:text-sm outline-none transition placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                className="block h-11 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 ps-10 pe-10 text-[16px] sm:text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               />
+              {staleProductSearch && showSuggestions && hasQuickAddQuery && (
+                <Loader2 className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400" aria-hidden />
+              )}
+
+              {showSuggestions && hasQuickAddQuery && (
+                <ProductSuggestionDropdown
+                  items={matchingProducts}
+                  status={productSearch.status}
+                  error={productSearch.error}
+                  stale={staleProductSearch}
+                  selectedIndex={selectedIndex}
+                  onSelect={selectSuggestedProduct}
+                  onRetry={productSearch.reload}
+                  emptyText="No catalog match. Click Track Item to add it."
+                />
+              )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowNotesField(!showNotesField)}
                 className={cn(
-                  'h-10 px-3 rounded-xl border text-xs font-semibold transition inline-flex items-center gap-1.5',
+                  'h-11 px-3 rounded-xl border text-xs font-semibold transition inline-flex items-center gap-1.5',
                   showNotesField
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                     : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100',
@@ -266,7 +356,7 @@ export default function SpecialOrdersPage() {
               <button
                 type="submit"
                 disabled={submittingAdd || !newItemName.trim()}
-                className="flex-1 sm:flex-none h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition shadow-xs"
+                className="flex-1 sm:flex-none h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition shadow-xs"
               >
                 {submittingAdd ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -292,31 +382,20 @@ export default function SpecialOrdersPage() {
           )}
         </form>
 
-        {/* Keyword Filter */}
-        <div className="relative pt-1 border-t border-slate-100">
-          <Search className="pointer-events-none absolute start-3 top-3.5 size-3.5 text-slate-400" aria-hidden />
-          <input
-            type="search"
+        {/* Backend-ranked Search Bar (matching Order Page) */}
+        <div className="pt-2 border-t border-slate-100">
+          <SearchInput
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter tracker by medicine or notes..."
-            className="w-full h-9 rounded-lg bg-slate-50/80 ps-8 pe-8 text-[16px] sm:text-xs outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-1 focus:ring-emerald-500"
+            onChange={setSearchQuery}
+            loading={staleSearch}
+            placeholder="Search tracker by medicine or notes..."
+            ariaLabel="Search rare items"
           />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute end-2.5 top-3 p-1 text-slate-400 hover:text-slate-600 rounded"
-              aria-label="Clear filter"
-            >
-              <X className="size-3.5" aria-hidden />
-            </button>
-          )}
         </div>
       </div>
 
       {/* Main Content: Single Simple Vertical List */}
-      {loading ? (
+      {loading && items.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-slate-500">
           <Loader2 className="size-8 animate-spin text-emerald-600" aria-hidden />
           <p className="mt-2 text-xs font-medium">Loading sourcing tracker...</p>
@@ -332,36 +411,39 @@ export default function SpecialOrdersPage() {
             <RotateCw className="size-3.5" aria-hidden /> Retry
           </button>
         </div>
-      ) : filteredItems.length === 0 ? (
+      ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center space-y-2">
+          <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 mb-2">
+            <Search className="size-5" />
+          </div>
           <p className="text-sm font-semibold text-slate-700">
-            {searchQuery ? `No items match "${searchQuery}"` : 'No rare items tracked yet'}
+            {debouncedSearch ? `No items match "${debouncedSearch}"` : 'No rare items tracked yet'}
           </p>
           <p className="text-xs text-slate-400">
-            {searchQuery
-              ? 'Try another search term or clear the filter.'
+            {debouncedSearch
+              ? 'Try searching with different keywords, check for typos, or clear the search filter.'
               : 'Add hard-to-find medicines or rare items in the form above to track sourcing.'}
           </p>
-          {searchQuery && (
+          {debouncedSearch && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
             >
-              Clear filter
+              <X className="size-3.5 text-slate-400" /> Clear search
             </button>
           )}
         </div>
       ) : (
-        <div className="space-y-2.5 pb-8">
+        <div className={cn('space-y-2.5 pb-8', (loading || staleSearch) && 'opacity-60 transition-opacity')}>
           <div className="flex items-center justify-between px-1 text-xs text-slate-500 font-medium">
             <span>
-              {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'} tracked
+              {items.length} {items.length === 1 ? 'item' : 'items'} tracked
             </span>
           </div>
 
           <ul className="space-y-2">
-            {filteredItems.map((item) => {
+            {items.map((item) => {
               const statusCfg = STATUS_CONFIG[item.status]
               const isResolved = item.status === 'RESOLVED'
               const isBusy = busyItemId === item.id

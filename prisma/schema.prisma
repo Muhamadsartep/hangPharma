@@ -172,6 +172,8 @@ model SpecialOrder {
 
   @@index([status, createdAt, id], map: "special_orders_status_idx")
   @@index([createdAt, id], map: "special_orders_keyset_idx")
+  @@index([itemName(ops: raw("gin_trgm_ops"))], type: Gin, map: "special_orders_item_name_trgm_idx")
+  @@index([notes(ops: raw("gin_trgm_ops"))], type: Gin, map: "special_orders_notes_trgm_idx")
   @@map("special_orders")
 }
 
