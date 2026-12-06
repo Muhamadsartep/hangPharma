@@ -155,8 +155,8 @@ export default function OrderSheetsPage() {
       )
       toast.success(
         updated.hasIssue
-          ? `Marked issue on ${target?.product.itemName ?? 'product'}.`
-          : `Cleared issue flag on ${target?.product.itemName ?? 'product'}.`,
+          ? `Marked issue on ${target?.product.tradeName || target?.product.itemName || 'product'}.`
+          : `Cleared issue flag on ${target?.product.tradeName || target?.product.itemName || 'product'}.`,
       )
     } catch (err: unknown) {
       // Rollback on error
@@ -307,8 +307,8 @@ export default function OrderSheetsPage() {
                         <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <p className={cn('font-semibold text-sm', hasIssue ? 'text-red-950 font-bold' : 'text-slate-900')}>
-                                {line.product.itemName}
+                              <p className={cn('font-bold text-sm', hasIssue ? 'text-red-950' : 'text-slate-900')}>
+                                {line.product.tradeName || line.product.itemName}
                               </p>
                               {hasIssue && (
                                 <span className="inline-flex items-center gap-1 rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 uppercase tracking-wider">
@@ -317,7 +317,7 @@ export default function OrderSheetsPage() {
                               )}
                             </div>
                             {line.product.tradeName && (
-                              <p className="truncate text-xs text-slate-500">{line.product.tradeName}</p>
+                              <p className="truncate text-xs text-slate-500">{line.product.itemName}</p>
                             )}
                           </div>
 
@@ -746,7 +746,7 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
         description={
           rowToMove ? (
             <>
-              Move <span className="font-semibold text-slate-900">{rowToMove.productItemName}</span> (Qty: {formatDecimal(rowToMove.quantity)}) to the shortage list? A purchase request will be created and this line will be removed from pending orders.
+              Move <span className="font-semibold text-slate-900">{rowToMove.productTradeName || rowToMove.productItemName}</span> (Qty: {formatDecimal(rowToMove.quantity)}) to the shortage list? A purchase request will be created and this line will be removed from pending orders.
             </>
           ) : undefined
         }
@@ -768,7 +768,7 @@ function OrderHistory({ reloadToken }: { reloadToken: number }) {
         description={
           rowToDelete ? (
             <>
-              Are you sure you want to delete the pending order for <span className="font-semibold text-slate-900">{rowToDelete.productItemName}</span>? This action cannot be undone.
+              Are you sure you want to delete the pending order for <span className="font-semibold text-slate-900">{rowToDelete.productTradeName || rowToDelete.productItemName}</span>? This action cannot be undone.
             </>
           ) : undefined
         }
@@ -851,9 +851,11 @@ function OrderHistoryBody({
           <div key={row.id} className="rounded-2xl border border-slate-100 bg-white p-3.5 shadow-sm space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-sm text-slate-900 leading-snug">{row.productItemName}</p>
+                <p className="font-bold text-sm text-slate-900 leading-snug">
+                  {row.productTradeName || row.productItemName}
+                </p>
                 <p className="text-xs text-slate-500 truncate">
-                  {[row.productTradeName, row.productBarcode].filter(Boolean).join(' · ')}
+                  {[row.productTradeName ? row.productItemName : null, row.productBarcode].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <span className="text-[11px] text-slate-400 whitespace-nowrap">{formatWhen(row.createdAt)}</span>
@@ -905,9 +907,11 @@ function OrderHistoryBody({
             {items.map((row) => (
               <tr key={row.id} className="border-t border-slate-100 hover:bg-slate-50/50 transition">
                 <td className="px-3 sm:px-4 py-2.5">
-                  <p className="font-medium text-slate-900 text-sm leading-snug">{row.productItemName}</p>
+                  <p className="font-bold text-slate-900 text-sm leading-snug">
+                    {row.productTradeName || row.productItemName}
+                  </p>
                   <p className="text-xs text-slate-500 truncate">
-                    {row.productTradeName} · {row.productBarcode}
+                    {[row.productTradeName ? row.productItemName : null, row.productBarcode].filter(Boolean).join(' · ')}
                   </p>
                   {row.notes && (
                     <p className="mt-0.5 text-xs text-slate-500 italic truncate">

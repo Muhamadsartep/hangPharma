@@ -95,7 +95,7 @@ export default function NotebookPage() {
   }, [])
 
   const selectProduct = (product: Product) => {
-    setNewText(product.itemName)
+    setNewText(product.tradeName || product.itemName)
     setShowSuggestions(false)
     setSelectedIndex(-1)
     inputRef.current?.focus()

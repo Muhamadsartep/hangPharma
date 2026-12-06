@@ -74,11 +74,16 @@ export function SupplierCard({
               {items.map((item) => (
                 <div key={item.id} className="flex items-start justify-between gap-3 p-3 hover:bg-white/70 transition">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900" title={item.productItemName}>
-                      {item.productItemName}
+                    <p
+                      className="truncate text-sm font-bold text-slate-900"
+                      title={item.productTradeName || item.productItemName}
+                    >
+                      {item.productTradeName || item.productItemName}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {[item.productTradeName, item.productBarcode].filter(Boolean).join(' · ')}
+                      {[item.productTradeName ? item.productItemName : null, item.productBarcode]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
                     <div className="mt-1 flex items-center gap-2">
                       <StockBadge stock={item.productStock} productId={item.productId} />

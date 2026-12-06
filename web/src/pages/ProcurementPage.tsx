@@ -642,9 +642,13 @@ export default function ProcurementPage() {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="font-semibold text-slate-900">{row.productItemName}</p>
+                            <p className="font-bold text-slate-900">
+                              {row.productTradeName || row.productItemName}
+                            </p>
                             <p className="text-xs text-slate-500">
-                              {[row.productTradeName, row.productBarcode].filter(Boolean).join(' · ')}
+                              {[row.productTradeName ? row.productItemName : null, row.productBarcode]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </p>
                           </div>
                           <span className="text-[11px] text-slate-400 whitespace-nowrap">{formatWhen(row.createdAt)}</span>
@@ -753,9 +757,13 @@ export default function ProcurementPage() {
                             )}
                           >
                             <td className="px-3 sm:px-4 py-3">
-                              <p className="font-medium text-slate-900">{row.productItemName}</p>
+                              <p className="font-bold text-slate-900">
+                                {row.productTradeName || row.productItemName}
+                              </p>
                               <p className="text-xs text-slate-500">
-                                {[row.productTradeName, row.productBarcode].filter(Boolean).join(' · ')}
+                                {[row.productTradeName ? row.productItemName : null, row.productBarcode]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                               </p>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] sm:hidden">
                                 <span className="text-slate-500">{formatWhen(row.createdAt)}</span>

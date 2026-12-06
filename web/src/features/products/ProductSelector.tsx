@@ -244,9 +244,9 @@ function SelectorBody({ titleId, title, onClose, onSelect }: SelectorBodyProps) 
                 )}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900">{product.itemName}</p>
+                  <p className="truncate text-sm font-bold text-slate-900">{product.tradeName || product.itemName}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {[product.tradeName, product.barcode].filter(Boolean).join(' · ')}
+                    {[product.tradeName ? product.itemName : null, product.barcode].filter(Boolean).join(' · ')}
                   </p>
                 </div>
                 <StockBadge stock={product.stock} productId={product.id} className="shrink-0" />

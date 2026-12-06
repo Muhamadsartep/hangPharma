@@ -139,14 +139,9 @@ export function OrderQuickSearch({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className={cn('text-sm font-semibold', product.hasIssue ? 'text-red-950' : 'text-slate-900')}>
-                          {product.itemName}
+                        <p className={cn('text-sm font-bold', product.hasIssue ? 'text-red-950' : 'text-slate-900')}>
+                          {product.tradeName || product.itemName}
                         </p>
-                        {product.tradeName && (
-                          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/80">
-                            {product.tradeName}
-                          </span>
-                        )}
                         {product.hasIssue && (
                           <span className="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 shrink-0">
                             <AlertTriangle className="size-2.5" /> Issue
@@ -155,6 +150,7 @@ export function OrderQuickSearch({
                       </div>
                       <p className="truncate text-xs text-slate-500 mt-0.5">
                         {[
+                          product.tradeName ? product.itemName : null,
                           product.barcode ? `Barcode: ${product.barcode}` : null,
                           product.bonus ? `Bonus: ${product.bonus}` : null,
                         ]

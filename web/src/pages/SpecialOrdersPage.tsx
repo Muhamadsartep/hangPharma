@@ -121,7 +121,7 @@ export default function SpecialOrdersPage() {
   }, [])
 
   const selectSuggestedProduct = (product: Product) => {
-    setNewItemName(product.itemName)
+    setNewItemName(product.tradeName || product.itemName)
     setShowSuggestions(false)
     setSelectedIndex(-1)
     quickAddInputRef.current?.focus()

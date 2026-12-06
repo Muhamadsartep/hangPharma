@@ -42,9 +42,13 @@ export function AssignSupplierModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Shortage Item</span>
-              <p className="truncate text-sm font-semibold text-slate-900 mt-0.5">{request.productItemName}</p>
+              <p className="truncate text-sm font-bold text-slate-900 mt-0.5">
+                {request.productTradeName || request.productItemName}
+              </p>
               <p className="text-xs text-slate-500">
-                {[request.productTradeName, request.productBarcode].filter(Boolean).join(' · ')}
+                {[request.productTradeName ? request.productItemName : null, request.productBarcode]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
             <div className="text-end shrink-0">

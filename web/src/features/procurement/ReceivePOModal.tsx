@@ -287,7 +287,7 @@ export function ReceivePOModal({ open, poId, onClose, onPOUpdated }: ReceivePOMo
                             line.id,
                             isReceived,
                             line.productId,
-                            line.itemName,
+                            line.tradeName || line.itemName,
                             line.quantity,
                           )
                         }
@@ -300,7 +300,7 @@ export function ReceivePOModal({ open, poId, onClose, onPOUpdated }: ReceivePOMo
                               line.id,
                               isReceived,
                               line.productId,
-                              line.itemName,
+                              line.tradeName || line.itemName,
                               line.quantity,
                             )
                           }
@@ -333,11 +333,11 @@ export function ReceivePOModal({ open, poId, onClose, onPOUpdated }: ReceivePOMo
                           <div className="flex flex-wrap items-baseline gap-1.5">
                             <span
                               className={cn(
-                                'font-semibold text-sm leading-snug',
+                                'font-bold text-sm leading-snug',
                                 isReceived ? 'text-emerald-950' : 'text-slate-900',
                               )}
                             >
-                              {line.itemName}
+                              {line.tradeName || line.itemName}
                             </span>
                             {line.bonus && (
                               <span className="inline-flex items-center rounded-md bg-emerald-100/70 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
@@ -347,7 +347,8 @@ export function ReceivePOModal({ open, poId, onClose, onPOUpdated }: ReceivePOMo
                           </div>
 
                           <p className="mt-0.5 truncate text-xs text-slate-500">
-                            {[line.tradeName, line.barcode].filter(Boolean).join(' · ') || 'No details'}
+                            {[line.tradeName ? line.itemName : null, line.barcode].filter(Boolean).join(' · ') ||
+                              'No details'}
                           </p>
                         </div>
 

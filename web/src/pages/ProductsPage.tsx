@@ -234,16 +234,13 @@ export default function ProductsPage() {
                 <div key={p.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm flex flex-col gap-2.5 transition active:bg-slate-50/50">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-semibold text-slate-900 text-sm leading-snug">{p.itemName}</h3>
-                        {p.tradeName && (
-                          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/80">
-                            {p.tradeName}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1 truncate">
-                        {p.barcode ? `Barcode: ${p.barcode}` : 'No barcode'}
+                      <h3 className="font-bold text-slate-900 text-sm leading-snug">
+                        {p.tradeName || p.itemName}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5 truncate">
+                        {[p.tradeName ? p.itemName : null, p.barcode ? `Barcode: ${p.barcode}` : null]
+                          .filter(Boolean)
+                          .join(' · ') || 'No barcode'}
                       </p>
                     </div>
                     <div className="shrink-0">
@@ -280,8 +277,8 @@ export default function ProductsPage() {
               <table className="min-w-full text-start text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Item name</th>
                     <th className="px-4 py-3 font-semibold">Trade name</th>
+                    <th className="px-4 py-3 font-semibold">Item name</th>
                     <th className="px-4 py-3 font-semibold">Barcode</th>
                     <th className="px-4 py-3 font-semibold">Bonus</th>
                     <th className="px-4 py-3 text-end font-semibold whitespace-nowrap">Stock</th>
@@ -309,17 +306,11 @@ export default function ProductsPage() {
                   ) : (
                     items.map((p) => (
                       <tr key={p.id} className="border-t border-slate-100 hover:bg-slate-50/50 transition">
-                        <td className="px-4 py-3 font-medium text-slate-900">
-                          {p.itemName}
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          {p.tradeName || p.itemName}
                         </td>
-                        <td className="px-4 py-3">
-                          {p.tradeName ? (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/70">
-                              {p.tradeName}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {p.tradeName ? p.itemName : '—'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-600">{p.barcode || '—'}</td>
                         <td className="px-4 py-3 text-sm text-slate-700">

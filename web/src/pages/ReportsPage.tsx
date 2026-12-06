@@ -238,11 +238,11 @@ export default function ReportsPage() {
                             #{idx + 1}
                           </span>
                           <div className="min-w-0">
-                            <h4 className="text-xs font-semibold text-slate-900 leading-snug truncate">
-                              {item.itemName}
+                            <h4 className="text-xs font-bold text-slate-900 leading-snug truncate">
+                              {item.tradeName || item.itemName}
                             </h4>
                             {item.tradeName && (
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.tradeName}</p>
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.itemName}</p>
                             )}
                           </div>
                         </div>
